@@ -1,4 +1,5 @@
-//! Сборка: рисует значок из логотипа (src/logo.rs) и вшивает его в Paint+.exe.
+//! Сборка: рисует значок из логотипа (src/logo.rs) и вшивает его в Paint+.exe. Для Mac и Linux
+//! кладёт рядом (в OUT_DIR) paint_plus.icns и paint_plus.png — их забирает сборка на GitHub.
 
 #[path = "src/logo.rs"]
 mod logo;
@@ -14,6 +15,8 @@ fn main() {
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let ico = out.join("paint_plus.ico");
     write_ico(&ico);
+    write_icns(&out.join("paint_plus.icns"));
+    std::fs::write(out.join("paint_plus.png"), png(256)).unwrap();
 
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut res = winresource::WindowsResource::new();
@@ -92,5 +95,33 @@ fn write_ico(path: &Path) {
     for (_, data) in &images {
         out.extend_from_slice(data);
     }
+    std::fs::write(path, out).unwrap();
+}
+
+/// Значок Mac (.icns): PNG 16…1024 px в типах, которые понимает macOS 11+.
+fn write_icns(path: &Path) {
+    let entries: [(&[u8; 4], u32); 10] = [
+        (b"icp4", 16),
+        (b"icp5", 32),
+        (b"icp6", 64),
+        (b"ic07", 128),
+        (b"ic08", 256),
+        (b"ic09", 512),
+        (b"ic10", 1024),
+        (b"ic11", 32),
+        (b"ic12", 64),
+        (b"ic13", 256),
+    ];
+    let mut body = Vec::new();
+    for (kind, size) in entries {
+        let data = png(size);
+        body.extend_from_slice(kind);
+        body.extend_from_slice(&(data.len() as u32 + 8).to_be_bytes());
+        body.extend_from_slice(&data);
+    }
+    let mut out = Vec::new();
+    out.extend_from_slice(b"icns");
+    out.extend_from_slice(&(body.len() as u32 + 8).to_be_bytes());
+    out.extend_from_slice(&body);
     std::fs::write(path, out).unwrap();
 }

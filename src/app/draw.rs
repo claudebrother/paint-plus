@@ -6,13 +6,12 @@ use crate::doc::ink::{area, dist};
 use crate::doc::scribble::{is_scribble, scribble_targets};
 use crate::doc::{Doc, Ink, P};
 use crate::render::brush::Brush;
-use crate::render::{page_at, PageStyle};
+use crate::render::PageStyle;
 use eframe::egui::{self, Color32, PointerButton, Pos2, Rect, Vec2};
 
 #[derive(PartialEq, Clone, Copy, Debug)]
 pub enum Tool {
     Brush,
-    Line,
     Eraser,
     Select,
 }
@@ -35,7 +34,9 @@ impl Pen {
 
 pub enum Gesture {
     /// Кисть. `targets` — штрихи, которые сотрутся, если это зачёркивание (по возрастанию).
-    Draw { pts: Vec<P>, pen: Pen, brush: Brush, targets: Vec<usize> },
+    /// `rest` и `since` — где и с какого момента мышь стоит на месте (для прямой).
+    Draw { pts: Vec<P>, pen: Pen, brush: Brush, targets: Vec<usize>, rest: P, since: f64 },
+    /// Прямая: получается из штриха кистью, если задержать мышь. Конец можно тянуть.
     Line { ends: [P; 2], pen: Pen },
     /// `before` — доска до первого стёртого штриха (один шаг отмены на весь жест).
     Erase { last: P, before: Doc, erased_any: bool },
@@ -113,7 +114,7 @@ impl PaintPlus {
 
     pub(super) fn begin_gesture(&mut self, p: Pos2, input: &Input) -> Option<Gesture> {
         let w = self.cam.to_world(p);
-        let on_page = page_at(w).is_some();
+        let on_page = self.doc.sheet.at(w).is_some();
         if input.secondary || input.middle || (input.primary && input.space) {
             return Some(Gesture::Pan);
         }
@@ -125,12 +126,7 @@ impl PaintPlus {
                 let pen = self.pen();
                 let brush = Brush::new(pen.width);
                 self.pages.stamp(w, w, &brush, pen.screen(&self.page_style(), false));
-                Some(Gesture::Draw { pts: vec![w], pen, brush, targets: Vec::new() })
-            }
-            Tool::Line if on_page => {
-                let pen = self.pen();
-                self.pages.invalidate(area(&[w], pen.width));
-                Some(Gesture::Line { ends: [w, w], pen })
+                Some(Gesture::Draw { pts: vec![w], pen, brush, targets: Vec::new(), rest: w, since: input.time })
             }
             Tool::Eraser => {
                 let before = self.doc.clone();
@@ -150,7 +146,7 @@ impl PaintPlus {
                 self.cam.pan += input.delta;
                 Gesture::Pan
             }),
-            Gesture::Draw { pts, pen, brush, targets } => self.update_draw(pts, pen, brush, targets, w, input.primary),
+            Gesture::Draw { pts, pen, brush, targets, rest, since } => self.update_draw(ctx, pts, pen, brush, targets, (rest, since), w, input),
             Gesture::Line { ends: [start, mut end], pen } => {
                 if let Some(w) = w {
                     let new_end = if input.shift { snap_angle(start, w) } else { w };
@@ -185,8 +181,20 @@ impl PaintPlus {
         }
     }
 
-    fn update_draw(&mut self, mut pts: Vec<P>, pen: Pen, brush: Brush, mut targets: Vec<usize>, w: Option<P>, down: bool) -> Option<Gesture> {
+    #[allow(clippy::too_many_arguments)]
+    fn update_draw(
+        &mut self,
+        ctx: &egui::Context,
+        mut pts: Vec<P>,
+        pen: Pen,
+        brush: Brush,
+        mut targets: Vec<usize>,
+        (mut rest, mut since): (P, f64),
+        w: Option<P>,
+        input: &Input,
+    ) -> Option<Gesture> {
         let scale = self.cam.scale();
+        let down = input.primary;
         let mut added = false;
         if let Some(w) = w {
             let last = *pts.last().unwrap();
@@ -196,6 +204,22 @@ impl PaintPlus {
                 added = true;
                 self.pages.stamp(last, w, &brush, pen.screen(&self.page_style(), !targets.is_empty()));
             }
+            if dist(w, rest) > STILL_PX / scale {
+                rest = w;
+                since = input.time;
+            }
+        }
+        // Мышь задержали в конце почти прямого штриха — он становится прямой.
+        if down && targets.is_empty() && nearly_straight(&pts, rest, scale) {
+            let left = HOLD_SECS - (input.time - since);
+            if left <= 0.0 {
+                let start = pts[0];
+                let end = if input.shift { snap_angle(start, rest) } else { rest };
+                self.pages.invalidate(area(&pts, pen.width).union(area(&[start, end], pen.width)));
+                return Some(Gesture::Line { ends: [start, end], pen });
+            }
+            // Без движения мыши кадров нет: попросить кадр к нужному моменту.
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
         }
         // Если это зачёркивание, штрихи под ним рисуются бледными.
         if self.settings.scribble_erase && (added || !down) && pts.len() >= 8 {
@@ -212,7 +236,7 @@ impl PaintPlus {
             }
         }
         if down {
-            return Some(Gesture::Draw { pts, pen, brush, targets });
+            return Some(Gesture::Draw { pts, pen, brush, targets, rest, since });
         }
         if targets.is_empty() {
             // Штрих уже на листах таким, каким нарисован.
@@ -241,6 +265,26 @@ impl PaintPlus {
         }
         erased
     }
+}
+
+/// Сколько держать мышь неподвижно, чтобы штрих стал прямой, и что считается «неподвижно».
+const HOLD_SECS: f64 = 0.5;
+const STILL_PX: f32 = 3.0;
+
+/// Штрих от начала до `end` похож на прямую: длиннее 20 px на экране, ни одна точка не
+/// отходит от отрезка дальше 15 % его длины (не меньше 6 px) и путь не сильно длиннее
+/// отрезка. Буквы и закорючки, на которых задумались посреди письма, не выпрямляются.
+fn nearly_straight(pts: &[P], end: P, scale: f32) -> bool {
+    let start = pts[0];
+    let chord = dist(start, end);
+    if chord * scale < 20.0 {
+        return false;
+    }
+    let path: f32 = pts.windows(2).map(|w| dist(w[0], w[1])).sum::<f32>() + dist(*pts.last().unwrap(), end);
+    let (dx, dy) = ((end[0] - start[0]) / chord, (end[1] - start[1]) / chord);
+    let off = |p: &P| ((p[0] - start[0]) * dy - (p[1] - start[1]) * dx).abs();
+    let limit = (chord * 0.15).max(6.0 / scale);
+    path <= chord * 1.3 && pts.iter().all(|p| off(p) <= limit)
 }
 
 /// Направление линии с шагом 15°.
@@ -357,10 +401,11 @@ mod tests {
             drag(&mut h, &word(300.0, y));
         }
         let page = 794 * 1123;
-        key(&mut h, egui::Modifiers::NONE, egui::Key::L);
         let before = h.state().pages.rendered;
         let pts: Vec<Pos2> = (0..10).map(|i| Pos2::new(300.0 + i as f32 * 10.0, 600.0 + i as f32 * 3.0)).collect();
-        drag(&mut h, &pts);
+        press_and_move(&mut h, &pts);
+        hold_until_line(&mut h);
+        release(&mut h, *pts.last().unwrap());
         let line = h.state().pages.rendered - before;
         assert!(line > 0 && line < page / 4, "линия перерисовала {line} пикселей (лист — {page})");
         h.state().assert_pages_match_document();
@@ -372,6 +417,63 @@ mod tests {
         let erased = h.state().pages.rendered - before;
         assert!(erased > 0 && erased < page / 4, "ластик перерисовал {erased} пикселей");
         h.state().assert_pages_match_document();
+    }
+
+    /// Держать мышь на месте, пока штрих не станет прямой (не дольше пары секунд).
+    fn hold_until_line(h: &mut App) {
+        let t0 = h.ctx.input(|i| i.time);
+        while !matches!(h.state().gesture, Some(Gesture::Line { .. })) {
+            assert!(h.ctx.input(|i| i.time) - t0 < 2.0, "штрих так и не стал прямой");
+            h.step();
+        }
+        let held = h.ctx.input(|i| i.time) - t0;
+        assert!(held >= HOLD_SECS - 0.05, "прямая появилась раньше времени: через {held} с");
+    }
+
+    #[test]
+    fn holding_still_turns_a_straight_stroke_into_a_line() {
+        let mut h = harness();
+        let pts: Vec<Pos2> = (0..=20).map(|i| Pos2::new(300.0 + i as f32 * 10.0, 600.0 + (i as f32 * 1.3).sin() * 2.0)).collect();
+        press_and_move(&mut h, &pts);
+        assert!(matches!(h.state().gesture, Some(Gesture::Draw { .. })), "сразу — обычный штрих");
+        hold_until_line(&mut h);
+        h.state().assert_pages_match_document();
+
+        // Конец прямой можно дотянуть, пока кнопка не отпущена.
+        let end = Pos2::new(560.0, 640.0);
+        h.hover_at(end);
+        h.step();
+        release(&mut h, end);
+        let s = &h.state().doc.strokes[0];
+        assert_eq!(s.points.len(), 2, "в доске — отрезок, а не дрожащий штрих");
+        let w = |p: Pos2| h.state().cam.to_world(p);
+        assert!(dist(s.points[0], w(pts[0])) < 0.01 && dist(s.points[1], w(end)) < 0.01, "{:?}", s.points);
+        h.state().assert_pages_match_document();
+
+        h.state_mut().undo();
+        assert!(h.state().doc.strokes.is_empty(), "отменяется одним шагом");
+    }
+
+    #[test]
+    fn holding_still_on_a_word_keeps_it() {
+        let mut h = harness();
+        let pts = word(300.0, 300.0);
+        press_and_move(&mut h, &pts);
+        h.run_steps(20);
+        assert!(matches!(h.state().gesture, Some(Gesture::Draw { .. })), "задумались посреди слова — слово остаётся");
+        release(&mut h, *pts.last().unwrap());
+        assert!(h.state().doc.strokes[0].points.len() > 10);
+    }
+
+    #[test]
+    fn what_counts_as_nearly_straight() {
+        let line: Vec<P> = (0..=10).map(|i| [i as f32 * 10.0, (i as f32).sin()]).collect();
+        assert!(nearly_straight(&line, [100.0, 0.0], 1.0));
+        assert!(!nearly_straight(&line[..2], [10.0, 0.0], 1.0), "короткий штрих — не прямая");
+        let hook: Vec<P> = vec![[0.0, 0.0], [100.0, 0.0], [100.0, 40.0]];
+        assert!(!nearly_straight(&hook, [100.0, 40.0], 1.0), "уголок — не прямая");
+        let back: Vec<P> = vec![[0.0, 0.0], [100.0, 0.0], [40.0, 0.0], [100.0, 0.0]];
+        assert!(!nearly_straight(&back, [100.0, 0.0], 1.0), "туда-обратно по одной линии — не прямая");
     }
 
     #[test]

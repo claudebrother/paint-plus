@@ -4,7 +4,7 @@ use super::PaintPlus;
 use crate::doc::file::{self, io_text, LoadError, Loaded};
 use crate::doc::Items;
 use crate::i18n::{fill, Tr};
-use crate::render::export::{export_jpg, ExportError, MAX_PAGES};
+use crate::render::export::{export_jpg, ExportError};
 use crate::view::nearest_zoom;
 use eframe::egui::{self, Vec2};
 use std::path::{Path, PathBuf};
@@ -154,7 +154,7 @@ impl PaintPlus {
             Ok(()) => self.set_toast(fill(tr.exported, &[&file_name(&path)])),
             Err(e) => {
                 let why = match e {
-                    ExportError::TooManyPages => fill(tr.export_too_many, &[&MAX_PAGES]),
+                    ExportError::TooManyPages(max) => fill(tr.export_too_many, &[&max]),
                     ExportError::Io(s) => s,
                 };
                 self.set_toast(fill(tr.export_failed, &[&why]));
@@ -278,7 +278,7 @@ mod tests {
 
     fn board(n: usize) -> Doc {
         let strokes = (0..n).map(|i| Arc::new(Ink::new(vec![[10.0, 10.0 + i as f32], [50.0, 20.0]], Color32::BLACK, 3.0))).collect();
-        Doc { strokes, pictures: Vec::new() }
+        Doc { strokes, ..Default::default() }
     }
 
     fn dirs(root: &TempDir) -> Paths {

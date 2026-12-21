@@ -1,0 +1,112 @@
+# Сборка Paint+ для Windows, Mac и Linux. На каждый push — тесты и сборка (готовые файлы
+# лежат во вкладке Actions → запуск → Artifacts). На тег v* (например v1.1.0) файлы ещё и
+# прикладываются к релизу на странице Releases.
+name: Сборка
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows
+          - os: macos-latest
+            name: macos
+          # Старая Ubuntu: собранная на ней программа запускается и на более новых системах.
+          - os: ubuntu-22.04
+            name: linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.name == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Библиотеки для Linux
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libgl1-mesa-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+
+      - name: Тесты
+        run: cargo test
+
+      - name: Windows
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: |
+          cargo build --release
+          New-Item -ItemType Directory out | Out-Null
+          Copy-Item target/release/paint_plus.exe "out/Paint+.exe"
+          Compress-Archive "out/Paint+.exe" "Paint-plus-windows.zip"
+
+      - name: Mac
+        if: matrix.name == 'macos'
+        run: |
+          # Одна программа для Mac на Apple Silicon (M1 и новее) и на Intel.
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+          APP="Paint+.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          lipo -create target/aarch64-apple-darwin/release/paint_plus target/x86_64-apple-darwin/release/paint_plus -output "$APP/Contents/MacOS/Paint+"
+          cp "$(find target/aarch64-apple-darwin/release/build -name paint_plus.icns | head -1)" "$APP/Contents/Resources/Paint+.icns"
+          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          cat > "$APP/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>Paint+</string>
+            <key>CFBundleDisplayName</key><string>Paint+</string>
+            <key>CFBundleIdentifier</key><string>io.github.claudebrother.paintplus</string>
+            <key>CFBundleExecutable</key><string>Paint+</string>
+            <key>CFBundleIconFile</key><string>Paint+</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>$VERSION</string>
+            <key>CFBundleVersion</key><string>$VERSION</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>LSApplicationCategoryType</key><string>public.app-category.education</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          EOF
+          # Подпись «для себя» (без аккаунта разработчика Apple): без неё Mac на M1 программу не запустит.
+          codesign --force --deep -s - "$APP"
+          ditto -c -k --keepParent "$APP" "Paint-plus-macos.zip"
+
+      - name: Linux
+        if: matrix.name == 'linux'
+        run: |
+          cargo build --release
+          mkdir -p "Paint+"
+          cp target/release/paint_plus "Paint+/paint-plus"
+          cp "$(find target/release/build -name paint_plus.png | head -1)" "Paint+/paint-plus.png"
+          printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Paint+' \
+            'Comment=Write by hand with the mouse on A4 pages' 'Exec=paint-plus' 'Icon=paint-plus' \
+            'Categories=Graphics;Education;' > "Paint+/paint-plus.desktop"
+          tar -czf "Paint-plus-linux-x86_64.tar.gz" "Paint+"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Paint-plus-${{ matrix.name }}
+          path: Paint-plus-*
+
+      - name: Приложить к релизу
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Paint-plus-*

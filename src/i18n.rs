@@ -23,13 +23,18 @@ impl Lang {
         }
     }
 
-    /// Русский для русской Windows, иначе английский.
+    /// Русский, если система на русском, иначе английский.
     pub fn from_system() -> Lang {
         match sys_locale::get_locale() {
             Some(l) if l.to_lowercase().starts_with("ru") => Lang::Ru,
             _ => Lang::En,
         }
     }
+}
+
+/// Подпись сочетания клавиш для этой системы: на Mac вместо Ctrl — Cmd (egui так их и ловит).
+pub fn keys(s: &str) -> std::borrow::Cow<'_, str> {
+    if cfg!(target_os = "macos") { s.replace("Ctrl", "Cmd").into() } else { s.into() }
 }
 
 pub fn fill(template: &str, args: &[&dyn std::fmt::Display]) -> String {
@@ -52,6 +57,7 @@ pub struct Tr {
     pub colors: [&'static str; 8],
     /// По порядку `Background::ALL`, со строчной буквы: идут после «Разлиновка:».
     pub ruling: [&'static str; 4],
+    pub sheet: [&'static str; 3],
     pub default_board: &'static str,
     pub filter_board: &'static str,
     pub filter_jpg: &'static str,
@@ -72,6 +78,9 @@ pub struct Tr {
     pub tip_page_dark: &'static str,
     pub set_ruling: &'static str,
     pub tip_ruling: &'static str,
+    pub set_sheet: &'static str,
+    pub tip_sheet: &'static str,
+    pub sheet_clipped: &'static str,
     pub set_restore: &'static str,
     pub tip_restore: &'static str,
     pub set_lang: &'static str,
@@ -79,7 +88,6 @@ pub struct Tr {
 
     // панель
     pub tip_brush: &'static str,
-    pub tip_line: &'static str,
     pub tip_eraser: &'static str,
     pub tip_select: &'static str,
     pub tip_bw: &'static str,
@@ -127,6 +135,7 @@ pub const RU: Tr = Tr {
     lang_name: "Русский",
     colors: ["Красный", "Оранжевый", "Жёлтый", "Зелёный", "Бирюзовый", "Синий", "Фиолетовый", "Серый"],
     ruling: ["клетка", "линейка", "точки", "нет"],
+    sheet: ["лист", "доска (лист боком)", "квадрат"],
     default_board: "доска",
     filter_board: "Доска Paint+",
     filter_jpg: "Изображение JPEG",
@@ -146,13 +155,15 @@ pub const RU: Tr = Tr {
     tip_page_dark: "Цвет листа: тёмный",
     set_ruling: "Разлиновка",
     tip_ruling: "Разлиновка: {}",
+    set_sheet: "Формат листа",
+    tip_sheet: "Формат листа: {}",
+    sheet_clipped: "Часть записей не влезла в лист. Верните прежний формат, и она появится",
     set_restore: "Открывать последнюю доску",
     tip_restore: "Открывать последнюю доску при запуске: {}\nЕсли выключено, прошлая доска сохраняется в папку saves",
     set_lang: "Язык",
     tip_lang: "Язык: {}",
 
-    tip_brush: "Кисть (B)",
-    tip_line: "Линия (L)\nС Shift угол кратен 15°",
+    tip_brush: "Кисть (B)\nЗадержите мышь в конце штриха, и он станет прямой",
     tip_eraser: "Ластик (E)",
     tip_select: "Выделение (S)\nОбведите лассо или щёлкните по штриху или картинке",
     tip_bw: "Чёрный (на тёмном листе белый)",
@@ -195,9 +206,9 @@ pub const RU: Tr = Tr {
         ("ПКМ, СКМ, Пробел+ЛКМ", "двигать лист"),
         ("PgUp, PgDn, Home, End", "по листам"),
         ("Ctrl+=, Ctrl+-, Ctrl+0", "крупнее, мельче, 100%"),
-        ("B, L, E, S", "кисть, линия, ластик, выделение"),
+        ("B, E, S", "кисть, ластик, выделение"),
         ("[ и ]", "тоньше, толще"),
-        ("Shift при рисовании линии", "угол кратен 15°"),
+        ("Задержать мышь в конце штриха", "прямая линия, с Shift угол кратен 15°"),
         ("Зачеркнуть кистью", "стереть"),
         ("ПКМ по цвету", "в очередь цветов или из неё"),
         ("Двойной ПКМ по листу", "следующий цвет"),
@@ -223,6 +234,7 @@ pub const EN: Tr = Tr {
     lang_name: "English",
     colors: ["Red", "Orange", "Yellow", "Green", "Turquoise", "Blue", "Purple", "Gray"],
     ruling: ["grid", "lines", "dots", "none"],
+    sheet: ["page", "board (page on its side)", "square"],
     default_board: "board",
     filter_board: "Paint+ board",
     filter_jpg: "JPEG image",
@@ -242,13 +254,15 @@ pub const EN: Tr = Tr {
     tip_page_dark: "Page color: dark",
     set_ruling: "Ruling",
     tip_ruling: "Ruling: {}",
+    set_sheet: "Page format",
+    tip_sheet: "Page format: {}",
+    sheet_clipped: "Some notes don't fit on the page. Switch back and they reappear",
     set_restore: "Reopen last board",
     tip_restore: "Reopen last board on start: {}\nWhen off, the previous board is kept in the saves folder",
     set_lang: "Language",
     tip_lang: "Language: {}",
 
-    tip_brush: "Brush (B)",
-    tip_line: "Line (L)\nHold Shift to snap to 15°",
+    tip_brush: "Brush (B)\nHold the mouse still at the end of a stroke to make it straight",
     tip_eraser: "Eraser (E)",
     tip_select: "Select (S)\nDraw around items or click a stroke or picture",
     tip_bw: "Black (white on a dark page)",
@@ -291,9 +305,9 @@ pub const EN: Tr = Tr {
         ("Right, middle or Space+drag", "move the page"),
         ("PgUp, PgDn, Home, End", "go through pages"),
         ("Ctrl+=, Ctrl+-, Ctrl+0", "zoom in, zoom out, 100%"),
-        ("B, L, E, S", "brush, line, eraser, select"),
+        ("B, E, S", "brush, eraser, select"),
         ("[ and ]", "thinner, thicker"),
-        ("Shift while drawing a line", "snap to 15°"),
+        ("Hold the mouse still at the end of a stroke", "straight line, Shift snaps to 15°"),
         ("Scribble out with the brush", "erase"),
         ("Right-click a color", "add to or remove from the queue"),
         ("Double right-click the page", "next color"),
@@ -324,6 +338,7 @@ mod tests {
         vec![
             ("tip_scribble", t.tip_scribble),
             ("tip_ruling", t.tip_ruling),
+            ("tip_sheet", t.tip_sheet),
             ("tip_restore", t.tip_restore),
             ("tip_lang", t.tip_lang),
             ("tip_width", t.tip_width),

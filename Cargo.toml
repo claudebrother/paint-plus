@@ -1,8 +1,8 @@
 [package]
 name = "paint_plus"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
-description = "Приложение для Windows, чтобы писать от руки мышкой: листы A4 друг под другом и пиксельные штрихи."
+description = "Приложение для Windows, Mac и Linux, чтобы писать от руки мышкой: листы A4 друг под другом и пиксельные штрихи."
 license = "MIT"
 readme = "README.md"
 keywords = ["notes", "drawing", "whiteboard", "egui", "pixel-art"]
@@ -23,6 +23,10 @@ rfd = "0.18.0"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sys-locale = "0.3.2"
+
+# На Linux окну нужны X11 и Wayland (общие возможности eframe выключены ради маленького exe).
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.38.1", default-features = false, features = ["glow", "clipboard", "x11", "wayland"] }
 
 [target.'cfg(windows)'.dependencies]
 # Положение курсора при перетаскивании файла в окно (winit его не сообщает).

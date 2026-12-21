@@ -66,7 +66,7 @@ mod tests {
 
     fn doc(n: usize) -> Doc {
         let s = Arc::new(Ink::new(vec![[1.0, 1.0]], Color32::BLACK, 3.0));
-        Doc { strokes: vec![s; n], pictures: Vec::new() }
+        Doc { strokes: vec![s; n], ..Default::default() }
     }
 
     #[test]

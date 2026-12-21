@@ -7,7 +7,6 @@ use crate::doc::select::{self, Xform};
 use crate::doc::{Items, Picture, Source, P};
 use crate::i18n::fill;
 use crate::render::page::render_items;
-use crate::render::{page_index, page_top, PAGE_H, PAGE_W};
 use crate::ui::widgets::{self, HANDLE_REACH};
 use eframe::egui::{self, Color32, ColorImage, CursorIcon, Key, Pos2, Rect, TextureHandle, TextureOptions, Vec2};
 use std::path::PathBuf;
@@ -203,7 +202,7 @@ impl PaintPlus {
             Some(p) => self.cam.world_pos(p),
             None => {
                 let c = self.cam.world_pos(self.cam.center());
-                let sheet = Rect::from_min_size(Pos2::new(0.0, page_top(page_index(c.y))), Vec2::new(PAGE_W as f32, PAGE_H as f32));
+                let sheet = self.doc.sheet.rect(self.doc.sheet.index_at(c.y));
                 let visible = sheet.intersect(view);
                 if visible.is_positive() { visible.center() } else { c }
             }
@@ -213,10 +212,11 @@ impl PaintPlus {
         for (k, src) in sources.into_iter().enumerate() {
             let [w, h] = src.pixels.resolution().map(|v| v as f32);
             // Картинку шире листа уменьшаем до ширины листа с полями, но никогда не увеличиваем.
-            let fit = ((PAGE_W as f32 - 2.0 * INSERT_MARGIN) / w).min(1.0);
+            let page_w = self.doc.sheet.w();
+            let fit = ((page_w - 2.0 * INSERT_MARGIN) / w).min(1.0);
             let size = [w * fit, h * fit];
             let c = center + Vec2::splat(k as f32 * CASCADE);
-            let x = (c.x - size[0] * 0.5).clamp(0.0, (PAGE_W as f32 - size[0]).max(0.0));
+            let x = (c.x - size[0] * 0.5).clamp(0.0, (page_w - size[0]).max(0.0));
             // Высокая картинка встаёт верхним краем не выше верха экрана.
             let y = (c.y - size[1] * 0.5).max(view.top()).max(0.0);
             let pic = Picture::new([x, y], size, src);
@@ -303,7 +303,7 @@ impl PaintPlus {
     }
 }
 
-/// Картинка из буфера обмена Windows. В тестах буфер не трогаем: он общий с системой.
+/// Картинка из буфера обмена системы. В тестах буфер не трогаем: он общий с системой.
 fn clipboard_image() -> Option<ColorImage> {
     if cfg!(test) {
         return None;
@@ -361,7 +361,7 @@ mod tests {
     use crate::doc::{Doc, Ink, INK_BW};
     use crate::app::actions::Action;
     use crate::render::page::{render_page, Scene};
-    use crate::render::{Background, PageStyle};
+    use crate::render::{Background, PageStyle, PAGE_H, PAGE_W};
     use crate::testkit::*;
     use eframe::egui::{Event, Modifiers};
 
@@ -605,7 +605,7 @@ mod tests {
 
         // Передвинутые слова — пиксель в пиксель такие же.
         let style = PageStyle::new(false, Background::Plain);
-        let only = |d: &Doc| Doc { strokes: d.strokes[..2].to_vec(), pictures: Vec::new() };
+        let only = |d: &Doc| Doc { strokes: d.strokes[..2].to_vec(), ..Default::default() };
         let (a, b) = (render_page(0, &Scene::plain(&only(&before), style)), render_page(0, &Scene::plain(&only(&after), style)));
         for y in 0..PAGE_H - 30 {
             for x in 0..PAGE_W - 40 {
@@ -619,7 +619,6 @@ mod tests {
     #[test]
     fn corner_drag_scales_selected_strokes_but_not_their_width() {
         let mut h = harness();
-        h.state_mut().set_tool(Tool::Line);
         drag(&mut h, &[Pos2::new(300.0, 300.0), Pos2::new(400.0, 300.0)]);
         drag(&mut h, &[Pos2::new(300.0, 350.0), Pos2::new(400.0, 350.0)]);
         h.state_mut().set_tool(Tool::Select);

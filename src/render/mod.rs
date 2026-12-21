@@ -11,31 +11,88 @@ use crate::doc::{INK_BW, P};
 use eframe::egui::{Color32, Rect};
 use serde::{Deserialize, Serialize};
 
-/// A4 при 96 точках на дюйм, как страница в Word.
-pub const PAGE_W: usize = 794;
-pub const PAGE_H: usize = 1123;
 /// Промежуток между листами (в пикселях листа).
 pub const PAGE_GAP: f32 = 32.0;
-pub const PAGE_STRIDE: f32 = PAGE_H as f32 + PAGE_GAP;
 /// Больше листов не бывает (см. `doc::LIMIT`).
 pub const MAX_PAGES: usize = 1000;
+/// Размер листа A4 стоя — для тестов, где формат не важен.
+#[cfg(test)]
+pub const PAGE_W: usize = 794;
+#[cfg(test)]
+pub const PAGE_H: usize = 1123;
 
-pub fn page_top(i: usize) -> f32 {
-    i as f32 * PAGE_STRIDE
+/// Формат листов доски, в порядке переключения. Все листы доски одного формата.
+#[derive(PartialEq, Eq, Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub enum Sheet {
+    /// A4 стоя (при 96 точках на дюйм, как страница в Word).
+    #[default]
+    Portrait,
+    /// A4 лёжа: доска.
+    Landscape,
+    /// Квадрат шириной A4.
+    Square,
 }
 
-/// На каком листе точка (None — мимо листов: поля или промежуток).
-pub fn page_at(p: P) -> Option<usize> {
-    if p[0] < 0.0 || p[0] >= PAGE_W as f32 || p[1] < 0.0 {
-        return None;
+impl Sheet {
+    pub const ALL: [Self; 3] = [Self::Portrait, Self::Landscape, Self::Square];
+
+    pub fn index(self) -> usize {
+        self as usize
     }
-    let i = page_index(p[1]);
-    (p[1] - page_top(i) < PAGE_H as f32).then_some(i)
-}
 
-/// Номер листа по высоте (промежуток относится к листу выше).
-pub fn page_index(y: f32) -> usize {
-    ((y.max(0.0) / PAGE_STRIDE) as usize).min(MAX_PAGES - 1)
+    pub fn next(self) -> Self {
+        Self::ALL[(self.index() + 1) % Self::ALL.len()]
+    }
+
+    /// Ширина и высота в пикселях листа.
+    pub const fn size(self) -> [usize; 2] {
+        match self {
+            Self::Portrait => [794, 1123],
+            Self::Landscape => [1123, 794],
+            Self::Square => [794, 794],
+        }
+    }
+
+    pub fn w(self) -> f32 {
+        self.size()[0] as f32
+    }
+
+    pub fn h(self) -> f32 {
+        self.size()[1] as f32
+    }
+
+    /// От верха листа до верха следующего.
+    pub fn stride(self) -> f32 {
+        self.h() + PAGE_GAP
+    }
+
+    pub fn top(self, i: usize) -> f32 {
+        i as f32 * self.stride()
+    }
+
+    /// На каком листе точка (None — мимо листов: поля или промежуток).
+    pub fn at(self, p: P) -> Option<usize> {
+        if p[0] < 0.0 || p[0] >= self.w() || p[1] < 0.0 {
+            return None;
+        }
+        let i = self.index_at(p[1]);
+        (p[1] - self.top(i) < self.h()).then_some(i)
+    }
+
+    /// Номер листа по высоте (промежуток относится к листу выше).
+    pub fn index_at(self, y: f32) -> usize {
+        ((y.max(0.0) / self.stride()) as usize).min(MAX_PAGES - 1)
+    }
+
+    /// Высота всех `pages` листов с промежутками.
+    pub fn height(self, pages: usize) -> f32 {
+        pages as f32 * self.stride() - PAGE_GAP
+    }
+
+    /// Мировой прямоугольник листа `i`.
+    pub fn rect(self, i: usize) -> Rect {
+        Rect::from_min_size(eframe::egui::Pos2::new(0.0, self.top(i)), eframe::egui::Vec2::new(self.w(), self.h()))
+    }
 }
 
 /// Разлиновка листа, в порядке переключения.
@@ -157,12 +214,17 @@ mod tests {
 
     #[test]
     fn page_lookup() {
-        assert_eq!(page_at([10.0, 10.0]), Some(0));
-        assert_eq!(page_at([10.0, PAGE_H as f32 + 5.0]), None, "промежуток");
-        assert_eq!(page_at([10.0, PAGE_STRIDE + 5.0]), Some(1));
-        assert_eq!(page_at([-1.0, 10.0]), None);
-        assert_eq!(page_at([PAGE_W as f32 + 1.0, 10.0]), None);
-        assert_eq!(page_index(f32::MAX), MAX_PAGES - 1, "не переполняется");
+        for sheet in Sheet::ALL {
+            let [w, h] = sheet.size().map(|v| v as f32);
+            assert_eq!(sheet.at([10.0, 10.0]), Some(0));
+            assert_eq!(sheet.at([10.0, h + 5.0]), None, "промежуток");
+            assert_eq!(sheet.at([10.0, sheet.stride() + 5.0]), Some(1));
+            assert_eq!(sheet.at([-1.0, 10.0]), None);
+            assert_eq!(sheet.at([w + 1.0, 10.0]), None);
+            assert_eq!(sheet.index_at(f32::MAX), MAX_PAGES - 1, "не переполняется");
+        }
+        assert_eq!(Sheet::Portrait.size(), [PAGE_W, PAGE_H]);
+        assert_eq!(Sheet::Portrait.next().next().next(), Sheet::Portrait);
     }
 
     #[test]

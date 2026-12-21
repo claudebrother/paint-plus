@@ -104,21 +104,6 @@ pub const PENCIL: Icon = Icon::new([
     "............",
 ]);
 
-pub const LINE: Icon = Icon::new([
-    "..........KK",
-    "..........KK",
-    ".........K..",
-    "........K...",
-    ".......K....",
-    "......K.....",
-    ".....K......",
-    "....K.......",
-    "...K........",
-    "..K.........",
-    "KK..........",
-    "KK..........",
-]);
-
 pub const ERASER: Icon = Icon::new([
     "............",
     "......KKKKK.",
@@ -326,6 +311,52 @@ pub const MOON: Icon = Icon::new([
     "....KKKK....",
 ]);
 
+/// Формат листа, по порядку `Sheet::ALL`: стоя, лёжа, квадрат.
+pub const SHEET: [Icon; 3] = [
+    Icon::new([
+        "..KKKKKKK...",
+        "..KWWWWWKK..",
+        "..KWWWWWWK..",
+        "..KWWWWWWK..",
+        "..KWWWWWWK..",
+        "..KWWWWWWK..",
+        "..KWWWWWWK..",
+        "..KWWWWWWK..",
+        "..KWWWWWWK..",
+        "..KWWWWWWK..",
+        "..KKKKKKKK..",
+        "............",
+    ]),
+    Icon::new([
+        "............",
+        "............",
+        "KKKKKKKKKK..",
+        "KWWWWWWWWKK.",
+        "KWWWWWWWWWK.",
+        "KWWWWWWWWWK.",
+        "KWWWWWWWWWK.",
+        "KWWWWWWWWWK.",
+        "KWWWWWWWWWK.",
+        "KKKKKKKKKKK.",
+        "............",
+        "............",
+    ]),
+    Icon::new([
+        "............",
+        ".KKKKKKKK...",
+        ".KWWWWWWKK..",
+        ".KWWWWWWWK..",
+        ".KWWWWWWWK..",
+        ".KWWWWWWWK..",
+        ".KWWWWWWWK..",
+        ".KWWWWWWWK..",
+        ".KWWWWWWWK..",
+        ".KKKKKKKKK..",
+        "............",
+        "............",
+    ]),
+];
+
 /// Разлиновка листа, по порядку `Background::ALL`: клетка, линейка, точки, чистый.
 /// Листок 10×10 у всех, меняется узор.
 pub const RULING: [Icon; 4] = [
@@ -472,12 +503,13 @@ mod tests {
 
     fn all() -> Vec<(&'static str, &'static Icon)> {
         let mut v: Vec<(&str, &Icon)> = vec![
-            ("PENCIL", &PENCIL), ("LINE", &LINE), ("ERASER", &ERASER), ("SELECT", &SELECT), ("UNDO", &UNDO), ("REDO", &REDO),
+            ("PENCIL", &PENCIL), ("ERASER", &ERASER), ("SELECT", &SELECT), ("UNDO", &UNDO), ("REDO", &REDO),
             ("TRASH", &TRASH), ("COPY", &COPY), ("GEAR", &GEAR), ("HELP", &HELP), ("TELEGRAM", &TELEGRAM), ("CLAUDE", &CLAUDE),
             ("SCRIBBLE", &SCRIBBLE), ("SCRIBBLE_OFF", &SCRIBBLE_OFF), ("SUN", &SUN), ("MOON", &MOON), ("RESTORE", &RESTORE),
             ("RESTORE_OFF", &RESTORE_OFF), ("FLAG_RU", &FLAG_RU), ("FLAG_EN", &FLAG_EN),
         ];
         v.extend(RULING.iter().map(|i| ("RULING", i)));
+        v.extend(SHEET.iter().map(|i| ("SHEET", i)));
         v
     }
 

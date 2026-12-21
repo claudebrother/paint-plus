@@ -140,9 +140,9 @@ impl Settings {
 /// Папки программы. Без них (в тестах) ничего не сохраняется.
 #[derive(Clone, Default)]
 pub struct Paths {
-    /// Настройки: `%APPDATA%\PaintPlus\data`.
+    /// Настройки: папка программы в системе (на Windows `%APPDATA%\PaintPlus\data`).
     pub data: Option<PathBuf>,
-    /// Доски и автосохранение: `paint-plus\saves`.
+    /// Доски и автосохранение: `paint-plus\saves` (на Mac и Linux — `~/Documents/Paint+`).
     pub saves: Option<PathBuf>,
 }
 
@@ -150,7 +150,15 @@ impl Paths {
     pub fn from_env() -> Self {
         let data = directories::ProjectDirs::from("", "", "PaintPlus").map(|d| d.data_dir().to_path_buf());
         let saves = std::env::current_exe().ok().and_then(|exe| {
-            let dir = saves_dir_for(exe.parent()?);
+            let exe_dir = exe.parent()?;
+            // На Mac программа лежит внутри пакета .app, туда писать нельзя: на Mac и Linux доски
+            // хранятся в «Документах», как у обычных программ. На Windows — рядом с программой.
+            let dir = if cfg!(windows) || project_dir(exe_dir).is_some() {
+                saves_dir_for(exe_dir)
+            } else {
+                let user = directories::UserDirs::new()?;
+                user.document_dir().unwrap_or(user.home_dir()).join("Paint+")
+            };
             std::fs::create_dir_all(&dir).ok()?;
             Some(dir)
         });
@@ -175,14 +183,15 @@ impl Paths {
 /// Папка сохранений: `paint-plus\saves` рядом с программой или выше (запуск из `target\release`).
 /// Не нашли `paint-plus` — `saves` рядом с программой.
 pub fn saves_dir_for(exe_dir: &Path) -> PathBuf {
-    let base = if exe_dir.join("paint-plus").is_dir() {
-        exe_dir.join("paint-plus")
-    } else if let Some(a) = exe_dir.ancestors().find(|a| a.file_name().is_some_and(|n| n.eq_ignore_ascii_case("paint-plus"))) {
-        a.to_path_buf()
-    } else {
-        exe_dir.to_path_buf()
-    };
-    base.join("saves")
+    project_dir(exe_dir).unwrap_or_else(|| exe_dir.to_path_buf()).join("saves")
+}
+
+/// Папка проекта `paint-plus` рядом с программой или выше (запуск из `target\release`).
+fn project_dir(exe_dir: &Path) -> Option<PathBuf> {
+    if exe_dir.join("paint-plus").is_dir() {
+        return Some(exe_dir.join("paint-plus"));
+    }
+    exe_dir.ancestors().find(|a| a.file_name().is_some_and(|n| n.eq_ignore_ascii_case("paint-plus"))).map(Path::to_path_buf)
 }
 
 #[cfg(test)]

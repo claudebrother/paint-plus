@@ -1,7 +1,7 @@
 //! Лист целиком или его часть: бумага, картинки, штрихи.
 
 use super::brush::Brush;
-use super::{page_top, PageStyle, PixRect, Background, PAGE_H, PAGE_W};
+use super::{Background, PageStyle, PixRect};
 use crate::doc::{Doc, Items, Picture, P};
 use eframe::egui::{pos2, Color32, ColorImage, Rect};
 
@@ -39,8 +39,9 @@ impl<'a> Scene<'a> {
 
 /// Лист `i` целиком.
 pub fn render_page(i: usize, scene: &Scene) -> ColorImage {
-    let mut img = ColorImage::filled([PAGE_W, PAGE_H], Color32::TRANSPARENT);
-    render_region(&mut img, i, PixRect::full([PAGE_W, PAGE_H]), scene);
+    let size = scene.doc.sheet.size();
+    let mut img = ColorImage::filled(size, Color32::TRANSPARENT);
+    render_region(&mut img, i, PixRect::full(size), scene);
     img
 }
 
@@ -49,7 +50,7 @@ pub fn render_page(i: usize, scene: &Scene) -> ColorImage {
 pub fn render_region(img: &mut ColorImage, i: usize, r: PixRect, scene: &Scene) {
     let style = &scene.style;
     fill_paper(img, r, style);
-    let origin = [0.0, page_top(i)];
+    let origin = [0.0, scene.doc.sheet.top(i)];
     let world = Rect::from_min_max(pos2(r.x0 as f32, origin[1] + r.y0 as f32), pos2(r.x1 as f32, origin[1] + r.y1 as f32));
     for (k, pic) in scene.doc.pictures.iter().enumerate() {
         if pic.rect().intersects(world) && !scene.hidden.has_picture(k) {
@@ -89,7 +90,7 @@ pub fn fill_paper(img: &mut ColorImage, r: PixRect, style: &PageStyle) {
     let (paper, g) = (style.paper, style.grid);
     // Красная линия полей у линейки, как в тетради.
     let margin = Color32::from_rgb((g.r() as u16 + 90).min(255) as u8, g.g().saturating_sub(20), g.b().saturating_sub(20));
-    let w = img.width();
+    let [w, h] = img.resolution();
     let px = img.pixels_mut();
     for y in r.y0..r.y1 {
         let row = &mut px[y * w + r.x0..y * w + r.x1];
@@ -105,7 +106,7 @@ pub fn fill_paper(img: &mut ColorImage, r: PixRect, style: &PageStyle) {
                     row.fill(g);
                 } else {
                     row.fill(paper);
-                    for x in (24..PAGE_W).step_by(24) {
+                    for x in (24..w).step_by(24) {
                         set(row, x, g);
                     }
                 }
@@ -117,8 +118,8 @@ pub fn fill_paper(img: &mut ColorImage, r: PixRect, style: &PageStyle) {
             Background::Dots => {
                 row.fill(paper);
                 // Точки 2×2 в узлах клетки.
-                if y >= 24 && y % 24 <= 1 && y - y % 24 < PAGE_H {
-                    for x in (24..PAGE_W).step_by(24) {
+                if y >= 24 && y % 24 <= 1 && y - y % 24 < h {
+                    for x in (24..w).step_by(24) {
                         set(row, x, g);
                         set(row, x + 1, g);
                     }
@@ -191,7 +192,7 @@ pub fn render_items(doc: &Doc, items: &Items, origin: P, size: [usize; 2], scale
 mod tests {
     use super::*;
     use crate::doc::{Ink, Source};
-    use crate::render::PAGE_STRIDE;
+    use crate::render::{Sheet, PAGE_H, PAGE_W};
     use std::sync::Arc;
 
     fn count(img: &ColorImage, c: Color32) -> usize {
@@ -207,7 +208,7 @@ mod tests {
     }
 
     fn doc(strokes: Vec<Arc<Ink>>, pictures: Vec<Picture>) -> Doc {
-        Doc { strokes, pictures }
+        Doc { strokes, pictures, ..Default::default() }
     }
 
     const GRID: PageStyle = PageStyle { paper: Color32::WHITE, grid: Color32::LIGHT_GRAY, bg: Background::Grid, dark: false };
@@ -359,7 +360,7 @@ mod tests {
         assert_eq!(count(&render_page(0, &Scene::plain(&d, GRID)), Color32::BLUE), 20 * 40, "низ первого листа");
         // Промежуток между листами (32 px) не рисуется, остаётся 8 строк.
         assert_eq!(count(&render_page(1, &Scene::plain(&d, GRID)), Color32::BLUE), 20 * 8, "верх второго");
-        assert_eq!(PAGE_STRIDE, PAGE_H as f32 + 32.0);
+        assert_eq!(Sheet::Portrait.stride(), PAGE_H as f32 + 32.0);
     }
 
     #[test]

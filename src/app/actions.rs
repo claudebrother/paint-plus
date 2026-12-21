@@ -75,7 +75,7 @@ impl PaintPlus {
             add(i.key_pressed(Key::PageUp), Action::ScrollPages(-1.0));
             add(i.key_pressed(Key::Home), Action::Top);
             add(i.key_pressed(Key::End), Action::End);
-            for (key, tool) in [(Key::B, Tool::Brush), (Key::L, Tool::Line), (Key::E, Tool::Eraser), (Key::S, Tool::Select)] {
+            for (key, tool) in [(Key::B, Tool::Brush), (Key::E, Tool::Eraser), (Key::S, Tool::Select)] {
                 add(i.key_pressed(key), Action::Tool(tool));
             }
             add(i.key_pressed(Key::OpenBracket), Action::Size { thicker: false });
@@ -105,7 +105,7 @@ impl PaintPlus {
             Action::Clear => {
                 if !self.doc.is_empty() {
                     let before = self.doc.clone();
-                    self.set_doc(Doc::default());
+                    self.set_doc(Doc { sheet: self.doc.sheet, ..Doc::default() });
                     self.select(Items::default());
                     self.commit(before);
                 }

@@ -3,7 +3,7 @@
 
 use super::actions::Action;
 use super::{PaintPlus, Tool};
-use crate::i18n::{fill, Lang, Tr};
+use crate::i18n::{self, fill, Lang, Tr};
 use crate::settings::{BRUSH_SIZES, ERASER_SIZES};
 use crate::ui::icons::{self, Icon};
 use crate::ui::theme::{TEXT, WEAK};
@@ -37,7 +37,7 @@ fn file_menu(tr: &Tr) -> [(&'static str, &'static str, Action); 4] {
 fn key(ui: &mut egui::Ui, icon: &Icon, label: &'static str, selected: bool, enabled: bool) -> egui::Response {
     let resp = widgets::icon_key(ui, icon, selected, enabled);
     widgets::name(&resp, || label.to_owned());
-    resp.on_hover_text(label)
+    resp.on_hover_text(i18n::keys(label).into_owned())
 }
 
 impl PaintPlus {
@@ -54,7 +54,7 @@ impl PaintPlus {
                     if matches!(action, Action::Export) {
                         widgets::menu_separator(ui);
                     }
-                    if widgets::menu_row(ui, text, keys, false).clicked() {
+                    if widgets::menu_row(ui, text, &i18n::keys(keys), false).clicked() {
                         actions.push(action);
                         ui.close();
                     }
@@ -66,7 +66,6 @@ impl PaintPlus {
 
             for (tool, icon, tip) in [
                 (Tool::Brush, &icons::PENCIL, tr.tip_brush),
-                (Tool::Line, &icons::LINE, tr.tip_line),
                 (Tool::Eraser, &icons::ERASER, tr.tip_eraser),
                 (Tool::Select, &icons::SELECT, tr.tip_select),
             ] {
@@ -112,7 +111,7 @@ impl PaintPlus {
             }
             widgets::separator(ui);
 
-            let zoom = widgets::text_key(ui, ZOOM_LABELS[self.cam.zoom_idx], ZOOM_KEY_W).on_hover_text(tr.tip_zoom);
+            let zoom = widgets::text_key(ui, ZOOM_LABELS[self.cam.zoom_idx], ZOOM_KEY_W).on_hover_text(i18n::keys(tr.tip_zoom).into_owned());
             egui::Popup::menu(&zoom).show(|ui| {
                 ui.set_width(ZOOM_MENU_W);
                 for (i, label) in ZOOM_LABELS.iter().enumerate().rev() {
@@ -145,6 +144,8 @@ impl PaintPlus {
             })
             .clicked()
         };
+        let sheet = self.doc.sheet;
+        let mut next_sheet = false;
         let s = &mut self.settings;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
@@ -164,6 +165,10 @@ impl PaintPlus {
                 s.bg = bg.next();
             }
 
+            if setting(ui, &icons::SHEET[sheet.index()], tr.set_sheet, &|| fill(tr.tip_sheet, &[&tr.sheet[sheet.index()]])) {
+                next_sheet = true;
+            }
+
             let icon = if s.restore_last { &icons::RESTORE } else { &icons::RESTORE_OFF };
             if setting(ui, icon, tr.set_restore, &|| fill(tr.tip_restore, &[&on_off(s.restore_last)])) {
                 s.restore_last = !s.restore_last;
@@ -178,6 +183,9 @@ impl PaintPlus {
                 s.lang = Some(lang.next());
             }
         });
+        if next_sheet {
+            self.set_sheet(sheet.next());
+        }
     }
 }
 
@@ -187,7 +195,7 @@ fn help_contents(ui: &mut egui::Ui, tr: &Tr) {
     ui.add_space(2.0);
     egui::Grid::new("help").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
         for (k, v) in tr.help {
-            ui.label(egui::RichText::new(k).color(TEXT));
+            ui.label(egui::RichText::new(i18n::keys(k)).color(TEXT));
             ui.label(egui::RichText::new(v).color(WEAK));
             ui.end_row();
         }
@@ -211,7 +219,9 @@ fn open_url(url: &str) {
     #[cfg(windows)]
     // explorer не понимает ссылки с «?» и открывает «Документы»; url.dll открывает браузер.
     let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(not(any(windows, target_os = "macos")))]
     let _ = std::process::Command::new("xdg-open").arg(url).spawn();
 }
 
@@ -274,6 +284,41 @@ mod tests {
         h.run_steps(2);
         assert!(!h.state().settings.dark, "и обратно светлый");
         assert!(h.query_by_label(RU.set_page).is_some(), "меню осталось открытым");
+    }
+
+    #[test]
+    fn page_format_switch_keeps_notes_on_their_page() {
+        use crate::render::Sheet;
+        let mut h = harness();
+        // Слово на втором листе, в 100 px от его верха.
+        let y = Sheet::Portrait.stride() + 100.0;
+        let ink = crate::doc::Ink::new(vec![[100.0, y], [300.0, y]], crate::doc::INK_BW, 3.0);
+        h.state_mut().add_ink(ink);
+        open_gear(&mut h);
+        assert!(h.query_by_label(RU.set_sheet).is_some(), "в настройках есть формат листа");
+        for expected in [Sheet::Landscape, Sheet::Square, Sheet::Portrait, Sheet::Landscape] {
+            h.get_by_label(RU.set_sheet).click();
+            h.run_steps(3);
+            let s = h.state();
+            assert_eq!(s.doc.sheet, expected, "формат по кругу");
+            assert_eq!(s.doc.strokes[0].points[0][1], expected.top(1) + 100.0, "слово осталось на втором листе");
+            assert_eq!(s.pages.image(0).unwrap().resolution(), expected.size(), "листы нарисованы в новом формате");
+            s.assert_pages_match_document();
+        }
+        assert_eq!(h.state().toast.as_ref().map(|t| t.text.as_str()), None, "всё влезло — сообщения нет");
+        h.state_mut().undo();
+        h.run_steps(3);
+        assert_eq!(h.state().doc.sheet, Sheet::Portrait, "смена формата отменяется одним шагом");
+        assert_eq!(h.state().doc.strokes[0].points[0][1], y);
+        h.state().assert_pages_match_document();
+
+        // Запись внизу листа A4 не влезает в лист боком: её не видно, но она не пропала.
+        let low = crate::doc::Ink::new(vec![[100.0, 1000.0], [300.0, 1000.0]], crate::doc::INK_BW, 3.0);
+        h.state_mut().add_ink(low);
+        h.get_by_label(RU.set_sheet).click();
+        h.run_steps(3);
+        assert_eq!(h.state().toast.as_ref().map(|t| t.text.as_str()), Some(RU.sheet_clipped));
+        assert_eq!(h.state().doc.strokes.len(), 2, "ничего не стёрлось");
     }
 
     #[test]

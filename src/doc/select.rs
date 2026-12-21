@@ -180,7 +180,7 @@ pub fn transform(doc: &Doc, items: &Items, xf: Xform) -> Doc {
 pub fn remove(doc: &Doc, items: &Items) -> Doc {
     let strokes = doc.strokes.iter().enumerate().filter(|(i, _)| !items.has_stroke(*i));
     let pictures = doc.pictures.iter().enumerate().filter(|(i, _)| !items.has_picture(*i));
-    Doc { strokes: strokes.map(|(_, s)| s.clone()).collect(), pictures: pictures.map(|(_, p)| p.clone()).collect() }
+    Doc { strokes: strokes.map(|(_, s)| s.clone()).collect(), pictures: pictures.map(|(_, p)| p.clone()).collect(), sheet: doc.sheet }
 }
 
 #[cfg(test)]
@@ -213,7 +213,7 @@ mod tests {
                 ink(&[[300.0, 300.0]]),              // точка снаружи
                 ink(&[[20.0, 90.0]]),                // точка внутри
             ],
-            pictures: Vec::new(),
+            pictures: Vec::new(), ..Default::default()
         };
         assert_eq!(pick(&doc, &rect(0.0, 0.0, 100.0, 100.0)).strokes, vec![0, 1, 4]);
     }
@@ -222,7 +222,7 @@ mod tests {
     fn box_takes_pictures_with_half_the_area_inside() {
         let doc = Doc {
             strokes: Vec::new(),
-            pictures: vec![picture([0.0, 0.0], [40.0, 40.0]), picture([80.0, 0.0], [40.0, 40.0]), picture([90.0, 0.0], [40.0, 40.0])],
+            pictures: vec![picture([0.0, 0.0], [40.0, 40.0]), picture([80.0, 0.0], [40.0, 40.0]), picture([90.0, 0.0], [40.0, 40.0])], ..Default::default()
         };
         // Вторая внутри наполовину (x 80..100), третья — на четверть.
         assert_eq!(pick(&doc, &rect(-5.0, -5.0, 100.0, 50.0)).pictures, vec![0, 1]);
@@ -232,7 +232,7 @@ mod tests {
     fn click_finds_stroke_first_then_top_picture() {
         let doc = Doc {
             strokes: vec![ink(&[[0.0, 20.0], [100.0, 20.0]])],
-            pictures: vec![picture([0.0, 0.0], [50.0, 50.0]), picture([30.0, 0.0], [50.0, 50.0])],
+            pictures: vec![picture([0.0, 0.0], [50.0, 50.0]), picture([30.0, 0.0], [50.0, 50.0])], ..Default::default()
         };
         assert_eq!(hit(&doc, [40.0, 21.0], 2.0).unwrap().strokes, vec![0], "штрих поверх картинок");
         assert_eq!(hit(&doc, [40.0, 40.0], 2.0).unwrap().pictures, vec![1], "верхняя из двух");
@@ -244,7 +244,7 @@ mod tests {
     fn move_and_scale_change_only_the_selection() {
         let doc = Doc {
             strokes: vec![ink(&[[10.0, 10.0], [20.0, 20.0]]), ink(&[[500.0, 500.0], [510.0, 510.0]])],
-            pictures: vec![picture([0.0, 0.0], [40.0, 20.0])],
+            pictures: vec![picture([0.0, 0.0], [40.0, 20.0])], ..Default::default()
         };
         let sel = Items { strokes: vec![0], pictures: vec![0] };
         let moved = transform(&doc, &sel, Xform::translate([5.0, -3.0]));
@@ -260,7 +260,7 @@ mod tests {
 
     #[test]
     fn corner_drag_is_free_and_shift_keeps_proportions() {
-        let doc = Doc { strokes: Vec::new(), pictures: vec![picture([100.0, 100.0], [200.0, 100.0])] };
+        let doc = Doc { strokes: Vec::new(), pictures: vec![picture([100.0, 100.0], [200.0, 100.0])], ..Default::default() };
         let sel = Items { strokes: Vec::new(), pictures: vec![0] };
         let r = bounds(&doc, &sel).unwrap();
         // Правый нижний угол (300, 200) тянем к (500, 210).
@@ -289,7 +289,7 @@ mod tests {
                 ink(&[[20.0, 100.0], [20.0, 250.0]]),   // в колонке
                 ink(&[[150.0, 150.0], [250.0, 250.0]]), // в вырезе: внутри рамки, но не лассо
             ],
-            pictures: vec![picture([100.0, 100.0], [100.0, 100.0])],
+            pictures: vec![picture([100.0, 100.0], [100.0, 100.0])], ..Default::default()
         };
         let got = pick(&doc, &l);
         assert_eq!(got.strokes, vec![0, 1]);
@@ -302,7 +302,7 @@ mod tests {
     fn remove_keeps_the_rest_in_order() {
         let doc = Doc {
             strokes: vec![ink(&[[1.0, 1.0]]), ink(&[[2.0, 2.0]]), ink(&[[3.0, 3.0]])],
-            pictures: vec![picture([0.0, 0.0], [5.0, 5.0])],
+            pictures: vec![picture([0.0, 0.0], [5.0, 5.0])], ..Default::default()
         };
         let left = remove(&doc, &Items { strokes: vec![1], pictures: vec![0] });
         assert_eq!(left.strokes.iter().map(|s| s.points[0][0]).collect::<Vec<_>>(), vec![1.0, 3.0]);

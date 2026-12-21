@@ -9,10 +9,10 @@ mod palette;
 mod selection;
 mod toolbar;
 
-use crate::doc::{changed_area, history::History, Doc, Ink, Items};
+use crate::doc::{changed_area, history::History, Doc, Ink, Items, Picture};
 use crate::i18n::{Lang, Tr};
 use crate::render::cache::PageCache;
-use crate::render::{page_index, PageStyle, PAGE_GAP, PAGE_STRIDE};
+use crate::render::{PageStyle, Sheet};
 use crate::settings::{Paths, Settings};
 use crate::ui::theme::OUTLINE;
 use crate::ui::widgets::KEY_H;
@@ -115,14 +115,15 @@ impl PaintPlus {
 
     /// Сколько листов: все с записями + один чистый в конце.
     fn num_pages(&self) -> usize {
-        if self.doc.is_empty() { 1 } else { page_index(self.bottom) + 2 }
+        if self.doc.is_empty() { 1 } else { self.doc.sheet.index_at(self.bottom) + 2 }
     }
 
     fn total_height(&self) -> f32 {
-        self.num_pages() as f32 * PAGE_STRIDE - PAGE_GAP
+        self.doc.sheet.height(self.num_pages())
     }
 
     fn clamp_view(&mut self) {
+        self.cam.page_w = self.doc.sheet.w();
         self.cam.clamp(self.total_height());
     }
 
@@ -158,6 +159,44 @@ impl PaintPlus {
         let before = self.doc.clone();
         self.doc.strokes.push(Arc::new(ink));
         self.commit(before);
+    }
+
+    /// Меняет формат листов (один шаг отмены). Записи и картинки остаются на своём листе
+    /// на том же месте от его левого верхнего угла. Что не влезло в новый лист, не видно,
+    /// но не пропадает: вернёте прежний формат — появится.
+    fn set_sheet(&mut self, sheet: Sheet) {
+        let old = self.doc.sheet;
+        if sheet == old {
+            return;
+        }
+        let before = self.doc.clone();
+        // На каком листе вещь — по её середине; сдвиг — насколько переехал верх этого листа.
+        let shift = |r: egui::Rect| {
+            let i = old.index_at(r.center().y);
+            (i, sheet.top(i) - old.top(i))
+        };
+        let mut clipped = false;
+        for s in &mut self.doc.strokes {
+            let (i, dy) = shift(s.rect());
+            if dy != 0.0 {
+                *s = Arc::new(Ink::new(s.points.iter().map(|p| [p[0], p[1] + dy]).collect(), s.color, s.width));
+            }
+            clipped |= !sheet.rect(i).contains_rect(s.rect().shrink(s.width * 0.5));
+        }
+        for p in &mut self.doc.pictures {
+            let (i, dy) = shift(p.rect());
+            if dy != 0.0 {
+                *p = Picture::new([p.pos[0], p.pos[1] + dy], p.size, p.src.clone());
+            }
+            clipped |= !sheet.rect(i).contains_rect(p.rect());
+        }
+        self.doc.sheet = sheet;
+        self.select(Items::default());
+        self.pages.invalidate_all();
+        self.commit(before);
+        if clipped {
+            self.set_toast(self.tr().sheet_clipped);
+        }
     }
 
     /// Убирает штрихи `indices` (по возрастанию).
@@ -286,7 +325,7 @@ mod tests {
         assert_eq!(app.num_pages(), 1);
         app.add_ink(Ink::new(vec![[100.0, 100.0]], egui::Color32::BLACK, 3.0));
         assert_eq!(app.num_pages(), 2);
-        app.add_ink(Ink::new(vec![[100.0, PAGE_STRIDE + 100.0]], egui::Color32::BLACK, 3.0));
+        app.add_ink(Ink::new(vec![[100.0, Sheet::Portrait.stride() + 100.0]], egui::Color32::BLACK, 3.0));
         assert_eq!(app.num_pages(), 3, "чистый лист появился сразу, а не после следующего штриха");
     }
 
@@ -308,7 +347,7 @@ mod tests {
     fn toolbar_does_not_jump() {
         let mut h = harness();
         let top = h.state().cam.origin.y;
-        for tool in [Tool::Eraser, Tool::Line, Tool::Brush, Tool::Select] {
+        for tool in [Tool::Eraser, Tool::Brush, Tool::Select] {
             h.state_mut().tool = tool;
             h.run_steps(2);
             assert_eq!(h.state().cam.origin.y, top, "панель не меняет высоту");

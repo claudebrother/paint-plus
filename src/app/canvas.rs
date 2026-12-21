@@ -6,7 +6,7 @@ use super::{PaintPlus, Tool, TOAST_TIME};
 use crate::doc::{Items, P};
 use crate::i18n::fill;
 use crate::render::page::{render_page, Live, Scene};
-use crate::render::{page_at, page_index, page_top, PageStyle, PAGE_GAP, PAGE_H, PAGE_W};
+use crate::render::{PageStyle, PAGE_GAP};
 use crate::ui::icons;
 use crate::ui::theme::{page_edge, DESK, ERASER_RING, PAGE_SHADOW, PANEL, SMALL, TEXT, THUMB, THUMB_ACTIVE, WEAK};
 use crate::ui::widgets::{self, snap, snap_pos, KEY_H};
@@ -107,8 +107,8 @@ impl PaintPlus {
     /// Листы, которые видно (хотя бы краем).
     fn visible_pages(&self) -> RangeInclusive<usize> {
         let last_page = self.num_pages() - 1;
-        let first = page_index(self.cam.to_world(self.cam.origin)[1]).min(last_page);
-        let last = page_index(self.cam.to_world(self.cam.origin + self.cam.size)[1]).clamp(first, last_page);
+        let first = self.doc.sheet.index_at(self.cam.to_world(self.cam.origin)[1]).min(last_page);
+        let last = self.doc.sheet.index_at(self.cam.to_world(self.cam.origin + self.cam.size)[1]).clamp(first, last_page);
         first..=last
     }
 
@@ -121,8 +121,9 @@ impl PaintPlus {
         let mut rects = Vec::new();
         for i in visible {
             let Some(tex) = self.pages.texture(i) else { continue };
-            let tl = snap_pos(self.cam.to_screen([0.0, page_top(i)]), ppp);
-            let r = Rect::from_min_size(tl, Vec2::new(PAGE_W as f32, PAGE_H as f32) * s);
+            let sheet = self.doc.sheet;
+            let tl = snap_pos(self.cam.to_screen([0.0, sheet.top(i)]), ppp);
+            let r = Rect::from_min_size(tl, Vec2::new(sheet.w(), sheet.h()) * s);
             painter.rect_filled(r.translate(Vec2::splat(shadow)), 0.0, PAGE_SHADOW);
             painter.image(tex.id(), r, FULL_UV, Color32::WHITE);
             painter.rect_stroke(r, 0.0, Stroke::new(2.0, edge), StrokeKind::Outside);
@@ -211,7 +212,7 @@ impl PaintPlus {
             let (halo, ring) = if self.settings.dark { (Color32::BLACK, TEXT) } else { (Color32::WHITE, ERASER_RING) };
             painter.circle_stroke(c, r, Stroke::new(3.0, halo));
             painter.circle_stroke(c, r, Stroke::new(1.0, ring));
-        } else if page_at(w).is_some() {
+        } else if self.doc.sheet.at(w).is_some() {
             ctx.set_cursor_icon(CursorIcon::Crosshair);
             let size = self.settings.width * self.cam.scale();
             if size >= 5.0 {
@@ -225,7 +226,7 @@ impl PaintPlus {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::PAGE_STRIDE;
+    use crate::render::{Sheet, PAGE_H, PAGE_W};
     use crate::testkit::*;
     use egui_kittest::kittest::Queryable;
 
@@ -235,7 +236,7 @@ mod tests {
         assert_eq!(h.state().num_pages(), 1);
         drag(&mut h, &word(300.0, 300.0));
         assert_eq!(h.state().num_pages(), 2, "после записей появляется следующий чистый лист");
-        assert!(PAGE_STRIDE > PAGE_H as f32);
+        assert!(Sheet::Portrait.stride() > PAGE_H as f32);
     }
 
     #[test]

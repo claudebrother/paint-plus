@@ -2,17 +2,18 @@
 //!
 //! Версия 1: чёрный был обратным цветом (белел на тёмном листе). С версии 2 обратный цвет
 //! хранится отдельной меткой `INK_BW`, а чёрный остаётся чёрным. С версии 3 есть картинки
-//! (`images`). Старые версии должны читаться всегда: архивные доски в saves не пересохраняются.
+//! (`images`). С версии 4 есть формат листа (`sheet`, без него — A4 стоя). Старые версии должны читаться всегда: архивные доски в saves не пересохраняются.
 
 use super::picture::MAX_SIDE;
 use super::{normalize_color, sane_point, Doc, Ink, Picture, Source, INK_BW, P};
+use crate::render::Sheet;
 use eframe::egui::Color32;
 use serde::{Deserialize, Serialize};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 /// Предел толщины штриха из файла (у кисти самая толстая 14).
 const MAX_WIDTH: f32 = 64.0;
 
@@ -22,6 +23,9 @@ struct BoardIn {
     strokes: Vec<InkIn>,
     #[serde(default)]
     images: Vec<PictureIn>,
+    /// Непонятный формат (из будущей версии или испорченный) читается как A4 стоя.
+    #[serde(default)]
+    sheet: Option<serde_json::Value>,
     #[serde(default)]
     pan: Option<[f32; 2]>,
     #[serde(default)]
@@ -54,6 +58,7 @@ struct BoardOut<'a> {
     version: u32,
     strokes: Vec<InkOut<'a>>,
     images: Vec<PictureOut<'a>>,
+    sheet: Sheet,
     pan: [f32; 2],
     zoom: f32,
     file: Option<&'a str>,
@@ -92,6 +97,7 @@ pub fn save(path: &Path, doc: &Doc, pan: [f32; 2], zoom: f32, file: Option<&Path
             .iter()
             .map(|p| PictureOut { x: p.pos[0], y: p.pos[1], w: p.size[0], h: p.size[1], data: &p.src.data })
             .collect(),
+        sheet: doc.sheet,
         pan,
         zoom,
         file: file.as_deref(),
@@ -143,7 +149,7 @@ pub fn load(path: &Path) -> Result<Loaded, LoadError> {
         })
         .collect();
     Ok(Loaded {
-        doc: Doc { strokes, pictures },
+        doc: Doc { strokes, pictures, sheet: file.sheet.and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default() },
         pan: file.pan.filter(|p| p.iter().all(|v| v.is_finite())),
         zoom: file.zoom.filter(|z| z.is_finite() && *z > 0.0),
         file: file.file.map(PathBuf::from),
@@ -238,11 +244,11 @@ mod tests {
         let src = Arc::new(Source::from_pixels(&img).unwrap());
         let doc = Doc {
             strokes: vec![Arc::new(Ink::new(vec![[5.0, 5.0], [50.0, 9.0]], INK_BW, 3.0))],
-            pictures: vec![Picture::new([100.0, 1100.0], [60.0, 24.0], src.clone())],
+            pictures: vec![Picture::new([100.0, 1100.0], [60.0, 24.0], src.clone())], ..Default::default()
         };
         save(&path, &doc, [0.0, 16.0], 1.0, None).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.starts_with("{\"version\":3,\"strokes\":"), "новый формат");
+        assert!(text.starts_with("{\"version\":4,\"strokes\":"), "новый формат");
         let loaded = load(&path).unwrap().doc;
         assert_eq!(loaded.strokes.len(), 1);
         let pic = &loaded.pictures[0];
@@ -262,6 +268,19 @@ mod tests {
         assert_eq!(loaded.doc.strokes[0].color, Color32::BLACK, "в версии 2 чёрный — это чёрный");
         assert!(loaded.doc.pictures.is_empty());
         assert_eq!(loaded.zoom, Some(1.0));
+        assert_eq!(loaded.doc.sheet, Sheet::Portrait, "старые доски — A4 стоя");
+    }
+
+    #[test]
+    fn sheet_format_is_saved_and_junk_reads_as_portrait() {
+        let dir = TempDir::new("board-sheet");
+        let path = dir.join("sheet.ppb");
+        for sheet in Sheet::ALL {
+            save(&path, &Doc { sheet, ..Doc::default() }, [0.0, 0.0], 1.0, None).unwrap();
+            assert_eq!(load(&path).unwrap().doc.sheet, sheet);
+        }
+        std::fs::write(&path, r#"{"version":9,"strokes":[],"sheet":"Hexagon"}"#).unwrap();
+        assert_eq!(load(&path).unwrap().doc.sheet, Sheet::Portrait, "непонятный формат не ломает доску");
     }
 
     #[test]

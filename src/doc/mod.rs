@@ -11,6 +11,7 @@ pub use ink::{Ink, P};
 pub use picture::{Picture, Source};
 
 use eframe::egui::{Color32, Rect};
+use crate::render::Sheet;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -39,6 +40,8 @@ pub fn sane_point(p: P) -> Option<P> {
 pub struct Doc {
     pub strokes: Vec<Arc<Ink>>,
     pub pictures: Vec<Picture>,
+    /// Формат листов. Меняется вместе с записями, поэтому тоже в истории отмены.
+    pub sheet: Sheet,
 }
 
 impl Doc {
@@ -122,10 +125,10 @@ mod tests {
         let (a, b, c) = (ink(0.0), ink(100.0), ink(300.0));
         let src = Arc::new(Source::from_pixels(&sample(4, 4)).unwrap());
         let pic = Picture::new([500.0, 0.0], [4.0, 4.0], src.clone());
-        let old = Doc { strokes: vec![a.clone(), b.clone()], pictures: vec![pic.clone()] };
+        let old = Doc { strokes: vec![a.clone(), b.clone()], pictures: vec![pic.clone()], ..Default::default() };
         assert_eq!(changed_area(&old, &old.clone()), None);
         // Убрали b, добавили c: меняется рамка b ∪ c, но не a.
-        let new = Doc { strokes: vec![a.clone(), c.clone()], pictures: vec![pic.clone()] };
+        let new = Doc { strokes: vec![a.clone(), c.clone()], pictures: vec![pic.clone()], ..Default::default() };
         assert_eq!(changed_area(&old, &new), Some(b.rect().union(c.rect())));
         // Та же картинка, сдвинутая на пиксель, — это изменение.
         let moved = Doc { pictures: vec![Picture::new([501.0, 0.0], [4.0, 4.0], src)], ..old.clone() };

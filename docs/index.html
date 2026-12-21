@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Paint+</title>
-<meta name="description" content="Paint+: программа для Windows, чтобы писать от руки мышкой. Листы A4 друг под другом и пиксельные штрихи.">
+<meta name="description" content="Paint+: программа для Windows, Mac и Linux, чтобы писать от руки мышкой.">
 <link rel="icon" href="logo.png">
 <style>
 @font-face { font-family: Pixel; src: url(PixelifySans.ttf) format("truetype"); font-display: block; }
@@ -68,7 +68,10 @@ canvas { display: block; image-rendering: pixelated; }
 .pop p { margin: 4px 8px; }
 .weak { color: var(--weak); }
 #gearPop { width: 260px; }
-#helpPop { width: 300px; }
+#helpPop { width: 360px; }
+.pop .head { margin: 4px 8px 6px; color: var(--weak); }
+.pop .grid { display: grid; grid-template-columns: 150px 1fr; gap: 4px 12px; margin: 0 8px 6px; }
+.key.text { width: 54px; color: var(--text); }
 #toast { left: 50%; bottom: 24px; transform: translateX(-50%); }
 
 /* Стол и лист */
@@ -95,12 +98,24 @@ canvas { display: block; image-rendering: pixelated; }
 #content h1 img { width: 56px; height: 56px; image-rendering: pixelated; }
 #content .gap { height: 12px; }
 #content .hint { color: var(--soft); }
-#content ul { margin: 20px 0 40px; padding: 0; list-style: none; }
-#content li { margin: 0 0 6px; }
-#content li::before { content: "+ "; color: #22b14c; }
 
 /* Пока карандаши не дописали строку, она спрятана */
 .intro .draw { clip-path: inset(0 100% 0 0); }
+.intro .paste { visibility: hidden; }
+
+/* Вставленные значок и надпись (как Ctrl+V в программе): их тащат на место, потом выделение снимается */
+#feats { margin: 22px 0 34px; }
+#feats .line { margin: 0 0 4px; }
+.paste { transform-origin: 0 0; }
+#selbox {
+  position: absolute; z-index: 5; display: none; pointer-events: none; transform-origin: 0 0;
+  border: 1px dashed #000; outline: 1px solid rgba(255, 255, 255, .7);
+}
+#selbox i { position: absolute; width: 9px; height: 9px; background: #fff; border: 1px solid #000; }
+#selbox i:nth-child(1) { left: -5px; top: -5px; }
+#selbox i:nth-child(2) { right: -5px; top: -5px; }
+#selbox i:nth-child(3) { left: -5px; bottom: -5px; }
+#selbox i:nth-child(4) { right: -5px; bottom: -5px; }
 
 #stage { position: relative; height: 220px; }
 #note { position: absolute; left: 380px; top: 30px; color: #00a2e8; }
@@ -146,8 +161,8 @@ canvas { display: block; image-rendering: pixelated; }
 <div id="bar">
   <button class="key" id="gear" title="Настройки"></button>
   <div class="sep"></div>
-  <button class="key" data-tool="pencil" title="Кисть (B)"></button>
-  <button class="key" data-tool="line" title="Линия (L), с Shift под углом 15°"></button>
+  <button class="key" data-tool="pencil" title="Кисть (B)
+Задержите мышь в конце штриха, и он станет прямой"></button>
   <button class="key" data-tool="eraser" title="Ластик (E)"></button>
   <button class="key" data-tool="select" title="Выделение (S)"></button>
   <div class="sep"></div>
@@ -160,18 +175,28 @@ canvas { display: block; image-rendering: pixelated; }
   <div class="sep"></div>
   <button class="key" id="undo" title="Отменить (Ctrl+Z)"></button>
   <button class="key" id="redo" title="Повторить (Ctrl+Y)"></button>
-  <button class="key" id="trash" title="Очистить лист"></button>
+  <button class="key" id="trash" title="Очистить доску"></button>
+  <div class="sep"></div>
+  <button class="key text" id="zoom" title="Масштаб (Ctrl+колёсико)">100%</button>
   <div class="sep"></div>
   <button class="key" id="help" title="Справка"></button>
 </div>
 
 <div class="pop" id="gearPop">
+  <div class="head">Настройки</div>
   <button class="row" id="themeRow"></button>
   <button class="row" id="bgRow"></button>
 </div>
 <div class="pop" id="helpPop">
-  <p>Рисуйте прямо на листе левой кнопкой мыши.</p>
-  <p class="weak">B кисть, L линия, E ластик<br>[ и ] тоньше и толще<br>Ctrl+Z отменить, Ctrl+Y повторить</p>
+  <div class="head">Управление</div>
+  <div class="grid">
+    <span>B, E</span><span class="weak">кисть, ластик</span>
+    <span>[ и ]</span><span class="weak">тоньше, толще</span>
+    <span>Задержать мышь в конце штриха</span><span class="weak">прямая линия, с Shift угол кратен 15°</span>
+    <span>Ctrl+Z</span><span class="weak">отменить</span>
+    <span>Ctrl+Y, Ctrl+Shift+Z</span><span class="weak">повторить</span>
+  </div>
+  <p class="weak">Остальное (картинки, выделение, масштаб, файлы) — в самой программе.</p>
   <p><a href="https://github.com/claudebrother/paint-plus">Исходники на GitHub</a></p>
 </div>
 <div class="pop" id="toast"></div>
@@ -182,22 +207,23 @@ canvas { display: block; image-rendering: pixelated; }
     <div id="page">
       <canvas id="paper" width="794" height="1123"></canvas>
       <div id="content">
-        <h1 class="line draw"><img src="logo.png" alt=""><span id="title">Paint+</span></h1>
-        <div class="line draw">Программа для Windows, чтобы писать от руки мышкой:</div>
-        <div class="line draw">решать задачи, вести конспекты, рисовать схемы.</div>
-        <div class="gap"></div>
-        <div class="line draw">Листы A4 идут друг под другом, как в Word, а штрихи</div>
-        <div class="line draw">ложатся крупными пикселями, как в Paint.</div>
+        <h1 class="line" id="logo"><img class="paste" id="logoImg" src="logo.png" alt=""><span class="paste" id="title">Paint+</span></h1>
+        <div class="line draw">Программа для Windows, Mac и Linux, чтобы писать</div>
+        <div class="line draw">от руки мышкой: решать задачи, вести конспекты,</div>
+        <div class="line draw">рисовать схемы.</div>
         <div class="gap"></div>
         <div class="line draw hint">Этот лист тоже доска: рисуйте прямо на нём.</div>
-        <ul>
-          <li class="line draw">стирание зачёркиванием: почеркайте по штриху, и он сотрётся</li>
-          <li class="line draw">картинки через Ctrl+V и перетаскиванием файлов</li>
-          <li class="line draw">выделение лассо: перенести, растянуть, удалить</li>
-          <li class="line draw">светлый и тёмный лист, клетка, линейка, точки</li>
-          <li class="line draw">автосохранение, экспорт в JPG</li>
-          <li class="line draw">один файл, устанавливать не нужно</li>
-        </ul>
+        <div id="feats">
+          <div class="line draw">## Возможности</div>
+          <div class="gap"></div>
+          <div class="line draw">Рисовать✅</div>
+          <div class="line draw">Картинки✅</div>
+          <div class="line draw">Стирать зачёркиванием✅</div>
+          <div class="line draw">Лист боком✅</div>
+          <div class="line draw">Тёмный лист✅</div>
+          <div class="line draw">Подписка ❌</div>
+          <div class="line draw">Г0вно ❌</div>
+        </div>
         <div id="stage">
           <div id="sign">
             <canvas id="signFrame" width="320" height="140"></canvas>
@@ -214,11 +240,12 @@ canvas { display: block; image-rendering: pixelated; }
             <canvas id="getInk" width="320" height="64"></canvas>
             <span>Скачать</span>
           </a>
-          <div id="getInfo" class="line">Windows 10 и 11, 64 бит. Бесплатно.</div>
+          <div id="getInfo" class="line">Windows, Mac и Linux. Бесплатно.</div>
         </div>
       </div>
       <canvas id="ink" width="794" height="1123"></canvas>
       <canvas id="over" width="794" height="1123"></canvas>
+      <div id="selbox"><i></i><i></i><i></i><i></i></div>
       <div id="foot">
         <span class="line draw">Код открыт, лицензия MIT: <a href="https://github.com/claudebrother/paint-plus">GitHub</a></span>
         <span class="line draw">Сделано <a href="https://youtu.be/kbyMPirpmfE">down</a>, <a href="https://claude.ai">Claude</a></span>
@@ -239,7 +266,6 @@ const INV = "inv";
 // Иконки 12×12 из src/ui/icons.rs
 const ICONS = {
   pencil: ["........KK..", ".......KPPK.", "......KGKPK.", ".....KYYGK..", "....KYYYK...", "...KYYYK....", "..KYYYK.....", ".KWYYK......", ".KWWK.......", "KKKK........", "KK..........", "............"],
-  line: ["..........KK", "..........KK", ".........K..", "........K...", ".......K....", "......K.....", ".....K......", "....K.......", "...K........", "..K.........", "KK..........", "KK.........."],
   eraser: ["............", "......KKKKK.", ".....KPPPPK.", "....KPPPPKK.", "...KPPPPKPK.", "..KWKPPKPK..", ".KWWWKKPK...", "KWWWWWKK....", "KWWWWKK.....", ".KKKKK......", "............", "............"],
   select: ["............", "...KK..KK...", "..K......K..", ".K........K.", "............", ".K........K.", ".K........K.", "............", ".K........K.", "..K......K..", "...KK..KK...", "............"],
   undo: ["............", "...K........", "..KK........", ".KKKKKKKKK..", "KKKKKKKKKKK.", ".KKKKKKKKKKK", "..KK.....KKK", "...K......KK", "..........KK", ".........KK.", ".......KKK..", "............"],
@@ -289,7 +315,6 @@ function outlinedIcon(name, cell) {
 }
 const CURSORS = {
   pencil: `url(${outlinedIcon("pencil", 2)}) 2 22`,
-  line: `url(${outlinedIcon("line", 2)}) 2 23`,
 };
 document.documentElement.style.setProperty("--pencil", CURSORS.pencil);
 
@@ -405,12 +430,40 @@ function drawOverlay(s) {
     o.beginPath(); o.arc(Math.round(p.x) + 0.5, Math.round(p.y) + 0.5, r, 0, Math.PI * 2);
     o.lineWidth = 3; o.strokeStyle = st.dark ? "#000" : "#fff"; o.stroke();
     o.lineWidth = 1; o.strokeStyle = st.dark ? "#f0f0f0" : "#282828"; o.stroke();
-  } else if ((st.tool === "pencil" || st.tool === "line") && st.width >= 5) {
+  } else if (st.tool === "pencil" && st.width >= 5) {
     const n = st.width;
     const ox = Math.floor(p.x - n / 2 + 0.5), oy = Math.floor(p.y - n / 2 + 0.5);
     o.lineWidth = 1; o.strokeStyle = "#969696";
     o.strokeRect(ox - 0.5, oy - 0.5, n + 1, n + 1);
   }
+}
+
+// Прямая удержанием, как в программе: задержали мышь в конце почти прямого штриха кистью —
+// он становится прямой, конец можно тянуть дальше (с Shift угол кратен 15°).
+const HOLD_MS = 500, STILL_PX = 3;
+
+function armHold(s) {
+  clearTimeout(s.holdTimer);
+  s.holdTimer = setTimeout(() => {
+    const cur = s.cur;
+    if (!cur || cur.tool !== "pencil" || !nearlyStraight(cur.pts, s.rest)) return;
+    cur.tool = "line";
+    cur.pts = [cur.pts[0], s.rest];
+    render(s); // убрать нарисованный от руки штрих, прямая рисуется поверх
+    drawOverlay(s);
+  }, HOLD_MS);
+}
+
+function nearlyStraight(pts, end) {
+  const a = pts[0], chord = Math.hypot(end.x - a.x, end.y - a.y);
+  if (chord < 20) return false;
+  let path = 0, dev = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i], q = pts[i + 1] || end;
+    path += Math.hypot(q.x - p.x, q.y - p.y);
+    dev = Math.max(dev, Math.abs((end.x - a.x) * (a.y - p.y) - (a.x - p.x) * (end.y - a.y)) / chord);
+  }
+  return dev <= Math.max(0.15 * chord, 6) && path <= 1.3 * chord;
 }
 
 function bind(s) {
@@ -430,6 +483,8 @@ function bind(s) {
     s.cur = { tool: st.tool, color: st.color, size: st.tool === "eraser" ? st.eraser : st.width, pts: [p] };
     if (s.cur.tool !== "line") withInk(s.g, s.cur, () => stamp(s.g, p.x, p.y, diameter(s.cur)));
     last = p;
+    s.rest = p;
+    armHold(s);
     s.hover = p;
     drawOverlay(s);
   });
@@ -449,6 +504,8 @@ function bind(s) {
             last = q;
           }
         });
+        // Мышь сдвинулась — отсчёт задержки заново.
+        if (Math.hypot(s.hover.x - s.rest.x, s.hover.y - s.rest.y) > STILL_PX) { s.rest = s.hover; armHold(s); }
       }
     }
     drawOverlay(s);
@@ -456,6 +513,7 @@ function bind(s) {
   const finish = () => {
     const cur = s.cur;
     if (!cur) return;
+    clearTimeout(s.holdTimer);
     s.cur = null;
     if (cur.tool === "line") {
       if (cur.pts.length < 2) cur.pts[1] = cur.pts[0];
@@ -685,43 +743,113 @@ function arrowPath() {
   return { curve: hand(curve, 1.6), head: hand(head, 0.8), to };
 }
 
+// Вставленная картинка, как Ctrl+V в программе: появляется в стороне в рамке выделения,
+// курсор берёт её за середину и тащит на место, потом может взять за угол и подогнать размер.
+// Кадр: сдвиг dx/dy, масштаб sx/sy, за что держит курсор (ax/ay: 0.5 — середина, 1 — угол)
+// и сколько миллисекунд до него ехать.
+function pasteJob(el, keys) {
+  const r = local(el), w = r.right - r.left, h = r.bottom - r.top;
+  const box = $("selbox");
+  const grip = (k) => ({ x: r.left + k.dx + w * k.sx * k.ax, y: r.top + k.dy + h * k.sy * k.ay });
+  const times = [0];
+  for (const k of keys.slice(1)) times.push(times[times.length - 1] + k.t);
+  const total = times[times.length - 1];
+  return {
+    start: grip(keys[0]), end: grip(keys[keys.length - 1]), len: 0, dur: total,
+    at(u) {
+      el.style.visibility = "visible";
+      const now = Math.min(1, u) * total;
+      let i = 0;
+      while (i < keys.length - 2 && now > times[i + 1]) i++;
+      const a = keys[i], b = keys[i + 1];
+      const e = ease(Math.min(1, (now - times[i]) / b.t));
+      const k = {};
+      for (const f of ["dx", "dy", "sx", "sy", "ax", "ay"]) k[f] = a[f] + (b[f] - a[f]) * e;
+      el.style.transform = `translate(${k.dx}px, ${k.dy}px) scale(${k.sx}, ${k.sy})`;
+      Object.assign(box.style, {
+        display: u >= 1 ? "none" : "block", // готово — выделение снято
+        left: r.left + k.dx + "px", top: r.top + k.dy + "px",
+        width: w * k.sx + "px", height: h * k.sy + "px",
+      });
+      return grip(k);
+    },
+  };
+}
+
+// Взять за середину (ms — сколько ехать до этого кадра).
+const mid = (dx, dy, s, ms) => ({ dx, dy, sx: s, sy: s, ax: 0.5, ay: 0.5, t: ms });
+// Взять за правый нижний угол.
+const cor = (sx, sy, ms) => ({ dx: 0, dy: 0, sx, sy, ax: 1, ay: 1, t: ms });
+// Значок: вставился правее и ниже, его перетаскивают на место.
+const LOGO_KEYS = [mid(330, 150, 1, 0), mid(330, 150, 1, 260), mid(-4, 3, 1, 620), mid(0, 0, 1, 180)];
+// Надпись: вставилась великоватой, её перетаскивают и чуть подгоняют за угол.
+const TITLE_KEYS = [mid(250, 170, 1.15, 0), mid(250, 170, 1.15, 220), mid(0, 0, 1.15, 600), cor(1.15, 1.15, 240), cor(0.96, 0.98, 380), cor(1, 1, 240)];
+
+// Подчёркивание одним быстрым движением: чуть дугой, конец уходит вверх и закорючкой назад.
+function underlineJob(t) {
+  const w = t.right - t.left, y = t.bottom + 12;
+  const pts = [];
+  for (let i = 0; i <= 16; i++) {
+    const u = i / 16;
+    pts.push({ x: t.left - 8 + u * (w + 22), y: y + 2 + Math.sin(u * Math.PI) * 3 - u * u * 6 });
+  }
+  pts.push({ x: t.right + 8, y: y - 9 }, { x: t.right + 1, y: y - 10 });
+  const job = strokeJob(page, MAIN[0], 3, hand(pts, 1.1));
+  job.speed = DRAW_SPEED * 2;
+  return job;
+}
+
+// Заставка: карандаш пишет текст, курсор вставляет картинки — по очереди, сверху вниз.
 function intro() {
-  const jobs = [];
   const title = local($("title"));
   const box = local($("sign"));
   const frameOrigin = { x: box.left, y: box.top };
-  const signDone = { done: false };
+  const parts = []; // подряд идущие задания одного инструмента
+  const add = (tool, job) => {
+    const last = parts[parts.length - 1];
+    if (last && last.tool === tool) last.jobs.push(job);
+    else parts.push({ tool, jobs: [job] });
+  };
 
-  for (const el of document.querySelectorAll(".draw")) {
-    if (el.id === "signLabel" && !signDone.done) {
-      // Рамка подписи: обводка с заходом за угол, линия и крестик.
-      signDone.done = true;
-      const W = 320, H = 140;
-      jobs.push(strokeJob(frame, "soft", 2, hand([{ x: 6, y: 4 }, { x: W - 3, y: 3 }, { x: W - 4, y: H - 3 }, { x: 3, y: H - 4 }, { x: 4, y: 1 }, { x: 9, y: 6 }], 1.4), frameOrigin));
-      jobs.push(writeJob(el));
-      jobs.push(strokeJob(frame, "soft", 2, hand([{ x: 34, y: H - 34 }, { x: W - 20, y: H - 36 }], 1), frameOrigin));
-      jobs.push(strokeJob(frame, "soft", 2, hand([{ x: 12, y: H - 50 }, { x: 24, y: H - 38 }], 0.4), frameOrigin));
-      jobs.push(strokeJob(frame, "soft", 2, hand([{ x: 24, y: H - 50 }, { x: 12, y: H - 38 }], 0.4), frameOrigin));
+  for (const el of document.querySelectorAll(".draw, .paste")) {
+    if (el.classList.contains("paste")) {
+      add("select", pasteJob(el, el.id === "title" ? TITLE_KEYS : LOGO_KEYS));
+      if (el.id === "title") add("pencil", underlineJob(title));
       continue;
     }
-    jobs.push(writeJob(el));
-    if (el.tagName === "H1") {
-      const wave = [];
-      for (let x = title.left - 4; x <= title.right + 10; x += 6) wave.push({ x, y: title.bottom + 10 + Math.sin((x - title.left) / 10) * 3 });
-      jobs.push(strokeJob(page, MAIN[0], 3, hand(wave, 1)));
+    if (el.id === "signLabel") {
+      // Рамка подписи: обводка с заходом за угол, подпись, линия и крестик.
+      const W = 320, H = 140;
+      add("pencil", strokeJob(frame, "soft", 2, hand([{ x: 6, y: 4 }, { x: W - 3, y: 3 }, { x: W - 4, y: H - 3 }, { x: 3, y: H - 4 }, { x: 4, y: 1 }, { x: 9, y: 6 }], 1.4), frameOrigin));
+      add("pencil", writeJob(el));
+      add("pencil", strokeJob(frame, "soft", 2, hand([{ x: 34, y: H - 34 }, { x: W - 20, y: H - 36 }], 1), frameOrigin));
+      add("pencil", strokeJob(frame, "soft", 2, hand([{ x: 12, y: H - 50 }, { x: 24, y: H - 38 }], 0.4), frameOrigin));
+      add("pencil", strokeJob(frame, "soft", 2, hand([{ x: 24, y: H - 50 }, { x: 12, y: H - 38 }], 0.4), frameOrigin));
+      continue;
     }
+    add("pencil", writeJob(el));
     if (el.parentElement.id === "note" && !el.nextElementSibling) {
       const a = arrowPath();
-      const curve = strokeJob(page, MAIN[4], 3, a.curve), head = strokeJob(page, MAIN[4], 3, a.head);
-      jobs.push(curve, head);
+      add("pencil", strokeJob(page, MAIN[4], 3, a.curve));
+      add("pencil", strokeJob(page, MAIN[4], 3, a.head));
       arrowStrokes = a;
     }
   }
-  run("pencil", jobs, { x: -60, y: 60 }, { x: 860, y: -60 }, () => {
+
+  const done = () => {
     document.body.classList.remove("intro");
     introDone = true;
     afterIntro.splice(0).forEach((fn) => fn());
-  });
+  };
+  const next = () => {
+    const part = parts.shift();
+    if (!part) return done();
+    const y = part.jobs[0].start.y;
+    // Карандаш прилетает слева, курсор выделения — справа; оба улетают вправо вверх.
+    const from = part.tool === "pencil" ? { x: -60, y: y - 40 } : { x: 860, y: y - 80 };
+    run(part.tool, part.jobs, from, { x: 860, y: y - 160 }, next);
+  };
+  next();
 }
 
 // ---------- Подпись: ластик стирает надпись, лассо уносит рамку вправо, карандаш рисует кнопку ----------
@@ -821,6 +949,40 @@ function drawButton() {
   run("pencil", jobs, { x: 860, y: btn.top - 200 }, { x: 860, y: btn.top - 220 }, () => $("get").classList.add("ready"));
 }
 
+// ---------- Скачать: сразу файл под систему посетителя ----------
+// Берём последний релиз у GitHub и ищем в нём файл для этой системы. Не вышло (телефон,
+// GitHub не ответил, файла нет) — кнопка ведёт на страницу последнего релиза.
+
+const RELEASES = "https://api.github.com/repos/claudebrother/paint-plus/releases/latest";
+const OS_FILES = { win: [/windows.*\.zip$/i, "Windows"], mac: [/mac.*\.zip$/i, "Mac"], linux: [/linux.*\.tar\.gz$/i, "Linux"] };
+
+function visitorOs() {
+  const ua = navigator.userAgent;
+  if (/Android|iPhone|iPad|iPod/i.test(ua) || navigator.maxTouchPoints > 1 && /Mac/.test(ua)) return null;
+  if (/Windows/i.test(ua)) return "win";
+  if (/Mac/i.test(ua)) return "mac";
+  if (/Linux|X11/i.test(ua)) return "linux";
+  return null;
+}
+
+(async () => {
+  const os = visitorOs();
+  if (!os) return;
+  try {
+    const res = await fetch(RELEASES, { headers: { Accept: "application/vnd.github+json" } });
+    if (!res.ok) return;
+    const release = await res.json();
+    const [pattern, name] = OS_FILES[os];
+    const asset = (release.assets || []).find((a) => pattern.test(a.name));
+    if (!asset) return;
+    $("get").href = asset.browser_download_url;
+    $("get").title = `Paint+ ${release.tag_name} для ${name}`;
+    $("getInfo").textContent = `Скачается версия ${release.tag_name.replace(/^v/, "")} для ${name}. Бесплатно.`;
+  } catch {
+    // без сети или GitHub недоступен — остаётся ссылка на страницу релиза
+  }
+})();
+
 // ---------- Панель ----------
 
 document.querySelectorAll("[data-tool]").forEach((b) => {
@@ -831,6 +993,7 @@ for (const id of ["gear", "undo", "redo", "trash", "help"]) $(id).appendChild(ic
 $("undo").addEventListener("click", undo);
 $("redo").addEventListener("click", redo);
 $("trash").addEventListener("click", () => clearSurface(page));
+$("zoom").addEventListener("click", () => toast("Масштаб есть в самой программе: Ctrl+колёсико"));
 
 function setTool(tool) {
   st.tool = tool;
@@ -972,7 +1135,7 @@ document.addEventListener("keydown", (e) => {
     else if (k === "y" || k === "н" || ((k === "z" || k === "я") && e.shiftKey)) { e.preventDefault(); redo(); }
     return;
   }
-  const tools = { KeyB: "pencil", KeyL: "line", KeyE: "eraser", KeyS: "select" };
+  const tools = { KeyB: "pencil", KeyE: "eraser", KeyS: "select" };
   if (tools[e.code]) setTool(tools[e.code]);
   else if (e.code === "BracketLeft") stepSize(-1);
   else if (e.code === "BracketRight") stepSize(1);

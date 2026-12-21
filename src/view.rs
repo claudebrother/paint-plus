@@ -1,7 +1,7 @@
 //! Камера: где на экране листы. Экран = origin + pan + мир · (zoom / ppp).
 
 use crate::doc::P;
-use crate::render::PAGE_W;
+use crate::render::Sheet;
 use crate::ui::widgets::{snap, snap_pos};
 use eframe::egui::{Pos2, Rect, Vec2};
 
@@ -23,11 +23,13 @@ pub struct Camera {
     pub zoom_idx: usize,
     /// Накопленный Ctrl+колёсико до следующей ступени.
     zoom_accum: f32,
+    /// Ширина листа (мировые px): по ней лист встаёт по центру.
+    pub page_w: f32,
 }
 
 impl Default for Camera {
     fn default() -> Self {
-        Self { origin: Pos2::ZERO, size: Vec2::new(1280.0, 720.0), ppp: 1.0, pan: Vec2::new(0.0, MARGIN), zoom_idx: ZOOM_100, zoom_accum: 1.0 }
+        Self { origin: Pos2::ZERO, size: Vec2::new(1280.0, 720.0), ppp: 1.0, pan: Vec2::new(0.0, MARGIN), zoom_idx: ZOOM_100, zoom_accum: 1.0, page_w: Sheet::Portrait.w() }
     }
 }
 
@@ -80,7 +82,7 @@ impl Camera {
     pub fn clamp(&mut self, height: f32) {
         let s = self.scale();
         let (vw, vh) = (self.size.x, self.size.y);
-        let page_w = PAGE_W as f32 * s;
+        let page_w = self.page_w * s;
         self.pan.x = if page_w + 2.0 * MARGIN <= vw { (vw - page_w) * 0.5 } else { self.pan.x.clamp(vw - page_w - MARGIN, MARGIN) };
         let min_y = (vh - height * s - MARGIN).min(MARGIN);
         self.pan.y = self.pan.y.clamp(min_y, MARGIN);
