@@ -1,0 +1,44 @@
+[package]
+name = "paint_plus"
+version = "1.0.0"
+edition = "2024"
+description = "Приложение для Windows, чтобы писать от руки мышкой: листы A4 друг под другом и пиксельные штрихи."
+license = "MIT"
+readme = "README.md"
+keywords = ["notes", "drawing", "whiteboard", "egui", "pixel-art"]
+categories = ["graphics", "gui"]
+publish = false
+
+[dependencies]
+# Уже есть в сборке через eframe (буфер обмена) — отдельно нужен для списка файлов из Проводника.
+arboard = "3.7.0"
+directories = "6.0.0"
+eframe = { version = "0.38.1", default-features = false, features = ["glow", "clipboard"] }
+# Цвета в настройках — прямо `Color32` (в файле — `[r, g, b, a]`, как раньше).
+egui = { version = "0.38.1", default-features = false, features = ["serde"] }
+# Только нужные форматы картинок: PNG, JPEG, BMP, GIF (первый кадр), WebP.
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "bmp", "gif", "webp"] }
+jpeg-encoder = "0.7.1"
+rfd = "0.18.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sys-locale = "0.3.2"
+
+[target.'cfg(windows)'.dependencies]
+# Положение курсора при перетаскивании файла в окно (winit его не сообщает).
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[dev-dependencies]
+egui_kittest = { version = "0.38", features = ["eframe"] }
+# Проверка шрифта: у всех букв интерфейса есть рисунок.
+skrifa = "0.49"
+
+[build-dependencies]
+png = "0.18.1"
+winresource = "0.1.34"
