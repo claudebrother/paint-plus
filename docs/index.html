@@ -1,0 +1,1002 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paint+</title>
+<meta name="description" content="Paint+: программа для Windows, чтобы писать от руки мышкой. Листы A4 друг под другом и пиксельные штрихи.">
+<link rel="icon" href="logo.png">
+<style>
+@font-face { font-family: Pixel; src: url(PixelifySans.ttf) format("truetype"); font-display: block; }
+:root {
+  --desk: #1e1e1e; --panel: #2b2b2b; --hover: #3d3d3d; --selected: #32404e;
+  --accent: #4cc2ff; --outline: #606060; --text: #f0f0f0; --weak: #969696;
+  --cur: auto;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--desk); color: var(--text);
+  font: 16px/1.3 Pixel, monospace; -webkit-font-smoothing: none;
+  display: flex; flex-direction: column; overflow: hidden;
+  user-select: none; -webkit-user-select: none;
+  cursor: var(--pencil), auto;
+}
+button { font: inherit; color: inherit; cursor: inherit; }
+a { color: var(--accent); cursor: inherit; }
+canvas { display: block; image-rendering: pixelated; }
+
+/* Панель, как в программе */
+#bar {
+  flex: none; height: 44px; display: flex; align-items: center; gap: 2px;
+  padding: 0 6px; background: var(--panel); overflow-x: auto; overflow-y: hidden;
+  scrollbar-width: none;
+}
+#bar::-webkit-scrollbar { display: none; }
+.key {
+  flex: none; width: 34px; height: 34px; padding: 0; display: grid; place-items: center;
+  background: none; border: 1px solid transparent;
+}
+.key:hover { background: var(--hover); border-color: var(--outline); }
+.key.on { background: var(--selected); border-color: var(--accent); }
+.key:disabled { opacity: .35; background: none; border-color: transparent; }
+.key.size { width: 26px; }
+.key.size i { display: block; border-radius: 50%; background: var(--text); }
+.sep {
+  flex: none; width: 6px; height: 26px;
+  background: repeating-linear-gradient(to bottom, var(--outline) 0 2px, transparent 2px 4px) center / 1px 100% no-repeat;
+}
+#swatches { display: flex; align-items: center; gap: 4px; flex: none; }
+#inv { width: 30px; height: 30px; border: 1px solid var(--outline); padding: 0; }
+#cells { display: grid; grid-template-columns: repeat(8, 14px); grid-auto-rows: 14px; gap: 2px; }
+.cell { width: 14px; height: 14px; padding: 0; border: 1px solid #000; }
+.cell.empty { background: var(--panel); border-color: var(--outline); color: var(--weak); font-size: 13px; line-height: 10px; }
+.cell:hover, #inv:hover { outline: 1px solid var(--text); }
+.cell.on, #inv.on { outline: 2px solid var(--text); outline-offset: 1px; }
+
+/* Меню и подсказки: одна плоская рамка */
+.pop {
+  position: fixed; z-index: 50; display: none; padding: 6px;
+  background: var(--panel); border: 1px solid var(--outline);
+}
+.pop.open { display: block; }
+.pop .row {
+  display: block; width: 100%; text-align: left; padding: 6px 8px;
+  background: none; border: 1px solid transparent;
+}
+.pop .row:hover { background: var(--hover); border-color: var(--outline); }
+.pop p { margin: 4px 8px; }
+.weak { color: var(--weak); }
+#gearPop { width: 260px; }
+#helpPop { width: 300px; }
+#toast { left: 50%; bottom: 24px; transform: translateX(-50%); }
+
+/* Стол и лист */
+#desk { flex: 1; overflow-x: hidden; overflow-y: auto; }
+#wrap { margin: 24px auto 48px; position: relative; }
+#page {
+  position: absolute; left: 0; top: 0; width: 794px; height: 1123px;
+  transform-origin: 0 0; box-shadow: 0 0 0 1px #3c3c3c;
+  --ink: #000; --soft: #7f7f7f;
+}
+#page.dark { box-shadow: 0 0 0 1px #4e4e4e; --ink: #f0f0f0; --soft: #969696; }
+#page > canvas { position: absolute; left: 0; top: 0; }
+#ink, #miniInk { cursor: var(--cur); touch-action: none; }
+#over, #miniOver { pointer-events: none; }
+#ink { z-index: 2; }
+#over { z-index: 3; }
+
+#content {
+  position: absolute; inset: 0; padding: 72px 72px 0; pointer-events: none;
+  color: var(--ink); font-size: 18px;
+}
+.line { width: fit-content; white-space: nowrap; }
+#content h1 { display: flex; align-items: center; gap: 16px; margin: 0 0 28px; font-size: 56px; font-weight: 400; line-height: 1; }
+#content h1 img { width: 56px; height: 56px; image-rendering: pixelated; }
+#content .gap { height: 12px; }
+#content .hint { color: var(--soft); }
+#content ul { margin: 20px 0 40px; padding: 0; list-style: none; }
+#content li { margin: 0 0 6px; }
+#content li::before { content: "+ "; color: #22b14c; }
+
+/* Пока карандаши не дописали строку, она спрятана */
+.intro .draw { clip-path: inset(0 100% 0 0); }
+
+#stage { position: relative; height: 220px; }
+#note { position: absolute; left: 380px; top: 30px; color: #00a2e8; }
+
+/* Рамка для подписи: рамку, линию и «x» рисует карандаш */
+#sign {
+  position: absolute; left: 0; top: 0; width: 320px; height: 140px; z-index: 4;
+  pointer-events: auto;
+}
+#sign canvas { position: absolute; left: 0; top: 0; }
+#signFrame { pointer-events: none; }
+#sign .label { position: absolute; left: 10px; top: 6px; font-size: 13px; color: var(--soft); }
+#lasso { position: absolute; left: -40px; top: -40px; z-index: 5; pointer-events: none; }
+
+/* Кнопка, которую рисует карандаш на месте рамки */
+#get {
+  position: absolute; left: 0; top: 38px; width: 320px; height: 64px; z-index: 4;
+  display: block; text-decoration: none; pointer-events: none;
+}
+#get.ready { pointer-events: auto; }
+#get.ready:hover { filter: brightness(1.12); }
+#get canvas { position: absolute; left: 0; top: 0; }
+#get span {
+  position: absolute; left: 0; right: 0; top: 16px; margin: auto; width: fit-content;
+  font-size: 28px; line-height: 32px; color: #fff; text-shadow: 2px 2px 0 #0b5a24; clip-path: inset(0 100% 0 0);
+}
+#getInfo { position: absolute; left: 0; top: 112px; font-size: 13px; color: var(--soft); clip-path: inset(0 100% 0 0); }
+
+#foot {
+  position: absolute; left: 72px; right: 72px; bottom: 40px; z-index: 4;
+  display: flex; justify-content: space-between; font-size: 16px; color: var(--soft);
+}
+
+/* Летающие карандаши */
+.flyer {
+  position: absolute; left: 0; top: 0; z-index: 6; width: 38px; height: 38px;
+  pointer-events: none; image-rendering: pixelated; will-change: transform;
+}
+</style>
+</head>
+<body class="intro">
+
+<div id="bar">
+  <button class="key" id="gear" title="Настройки"></button>
+  <div class="sep"></div>
+  <button class="key" data-tool="pencil" title="Кисть (B)"></button>
+  <button class="key" data-tool="line" title="Линия (L), с Shift под углом 15°"></button>
+  <button class="key" data-tool="eraser" title="Ластик (E)"></button>
+  <button class="key" data-tool="select" title="Выделение (S)"></button>
+  <div class="sep"></div>
+  <div id="swatches">
+    <button id="inv" title="Чёрный на светлом листе, белый на тёмном"></button>
+    <div id="cells"></div>
+  </div>
+  <div class="sep"></div>
+  <div id="sizes" style="display:flex;gap:2px"></div>
+  <div class="sep"></div>
+  <button class="key" id="undo" title="Отменить (Ctrl+Z)"></button>
+  <button class="key" id="redo" title="Повторить (Ctrl+Y)"></button>
+  <button class="key" id="trash" title="Очистить лист"></button>
+  <div class="sep"></div>
+  <button class="key" id="help" title="Справка"></button>
+</div>
+
+<div class="pop" id="gearPop">
+  <button class="row" id="themeRow"></button>
+  <button class="row" id="bgRow"></button>
+</div>
+<div class="pop" id="helpPop">
+  <p>Рисуйте прямо на листе левой кнопкой мыши.</p>
+  <p class="weak">B кисть, L линия, E ластик<br>[ и ] тоньше и толще<br>Ctrl+Z отменить, Ctrl+Y повторить</p>
+  <p><a href="https://github.com/claudebrother/paint-plus">Исходники на GitHub</a></p>
+</div>
+<div class="pop" id="toast"></div>
+<input type="color" id="picker" style="position:fixed;left:-100px;top:0;opacity:0">
+
+<div id="desk">
+  <div id="wrap">
+    <div id="page">
+      <canvas id="paper" width="794" height="1123"></canvas>
+      <div id="content">
+        <h1 class="line draw"><img src="logo.png" alt=""><span id="title">Paint+</span></h1>
+        <div class="line draw">Программа для Windows, чтобы писать от руки мышкой:</div>
+        <div class="line draw">решать задачи, вести конспекты, рисовать схемы.</div>
+        <div class="gap"></div>
+        <div class="line draw">Листы A4 идут друг под другом, как в Word, а штрихи</div>
+        <div class="line draw">ложатся крупными пикселями, как в Paint.</div>
+        <div class="gap"></div>
+        <div class="line draw hint">Этот лист тоже доска: рисуйте прямо на нём.</div>
+        <ul>
+          <li class="line draw">стирание зачёркиванием: почеркайте по штриху, и он сотрётся</li>
+          <li class="line draw">картинки через Ctrl+V и перетаскиванием файлов</li>
+          <li class="line draw">выделение лассо: перенести, растянуть, удалить</li>
+          <li class="line draw">светлый и тёмный лист, клетка, линейка, точки</li>
+          <li class="line draw">автосохранение, экспорт в JPG</li>
+          <li class="line draw">один файл, устанавливать не нужно</li>
+        </ul>
+        <div id="stage">
+          <div id="sign">
+            <canvas id="signFrame" width="320" height="140"></canvas>
+            <span class="label line draw" id="signLabel">подпись</span>
+            <canvas id="miniInk" width="320" height="140"></canvas>
+            <canvas id="miniOver" width="320" height="140"></canvas>
+          </div>
+          <canvas id="lasso" width="400" height="220"></canvas>
+          <div id="note">
+            <div class="line draw">Чтобы скачать Paint+,</div>
+            <div class="line draw">распишись в рамке</div>
+          </div>
+          <a id="get" href="https://github.com/claudebrother/paint-plus/releases/latest">
+            <canvas id="getInk" width="320" height="64"></canvas>
+            <span>Скачать</span>
+          </a>
+          <div id="getInfo" class="line">Windows 10 и 11, 64 бит. Бесплатно.</div>
+        </div>
+      </div>
+      <canvas id="ink" width="794" height="1123"></canvas>
+      <canvas id="over" width="794" height="1123"></canvas>
+      <div id="foot">
+        <span class="line draw">Код открыт, лицензия MIT: <a href="https://github.com/claudebrother/paint-plus">GitHub</a></span>
+        <span class="line draw">Сделано <a href="https://youtu.be/kbyMPirpmfE">down</a>, <a href="https://claude.ai">Claude</a></span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+// Цвета и размеры из программы
+const MAIN = ["#ed1c24", "#ff7f27", "#ffc90e", "#22b14c", "#00a2e8", "#3f48cc", "#a349a4", "#7f7f7f"];
+const BRUSH_SIZES = [1, 2, 3, 5, 8, 14];
+const ERASER_SIZES = [6, 10, 16, 24, 34, 46];
+const INV = "inv";
+
+// Иконки 12×12 из src/ui/icons.rs
+const ICONS = {
+  pencil: ["........KK..", ".......KPPK.", "......KGKPK.", ".....KYYGK..", "....KYYYK...", "...KYYYK....", "..KYYYK.....", ".KWYYK......", ".KWWK.......", "KKKK........", "KK..........", "............"],
+  line: ["..........KK", "..........KK", ".........K..", "........K...", ".......K....", "......K.....", ".....K......", "....K.......", "...K........", "..K.........", "KK..........", "KK.........."],
+  eraser: ["............", "......KKKKK.", ".....KPPPPK.", "....KPPPPKK.", "...KPPPPKPK.", "..KWKPPKPK..", ".KWWWKKPK...", "KWWWWWKK....", "KWWWWKK.....", ".KKKKK......", "............", "............"],
+  select: ["............", "...KK..KK...", "..K......K..", ".K........K.", "............", ".K........K.", ".K........K.", "............", ".K........K.", "..K......K..", "...KK..KK...", "............"],
+  undo: ["............", "...K........", "..KK........", ".KKKKKKKKK..", "KKKKKKKKKKK.", ".KKKKKKKKKKK", "..KK.....KKK", "...K......KK", "..........KK", ".........KK.", ".......KKK..", "............"],
+  redo: ["............", "........K...", "........KK..", "..KKKKKKKKK.", ".KKKKKKKKKKK", "KKKKKKKKKKK.", "KKK.....KK..", "KK......K...", "KK..........", ".KK.........", "..KKK.......", "............"],
+  trash: ["....KKKK....", ".KKKKKKKKKK.", ".KKKKKKKKKK.", "............", "..KKKKKKKK..", "..KWKWWKWK..", "..KWKWWKWK..", "..KWKWWKWK..", "..KWKWWKWK..", "..KWKWWKWK..", "..KKKKKKKK..", "............"],
+  gear: ["....KKKK....", ".KK.KKKK.KK.", ".KKKKKKKKKK.", "..KKKGGKKK..", "KKKKG..GKKKK", "KKKG....GKKK", "KKKG....GKKK", "KKKKG..GKKKK", "..KKKGGKKK..", ".KKKKKKKKKK.", ".KK.KKKK.KK.", "....KKKK...."],
+  help: ["...KKKKK....", "..KKWWWKK...", "..KK...KK...", ".......KK...", "......KK....", ".....KK.....", ".....KK.....", "............", ".....KK.....", ".....KK.....", "............", "............"],
+  cross: [".....K......", ".....K......", ".....K......", ".....K......", "............", "KKKK...KKKK.", "............", ".....K......", ".....K......", ".....K......", ".....K......", "............"],
+};
+const UI_COLORS = { K: "#f0f0f0", W: "#cdcdcd", Y: "#f2c14e", P: "#f39ab0", G: "#9a9a9a" };
+const CURSOR_COLORS = { ...UI_COLORS, K: "#141414" };
+
+const $ = (id) => document.getElementById(id);
+const st = { tool: "pencil", color: INV, width: 5, eraser: 16, dark: false, bg: "grid", custom: Array(8).fill(null) };
+
+// ---------- Иконки и курсоры ----------
+
+function paintIcon(rows, cell, colors, pad = 0) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 12 * cell + 2 * pad;
+  const g = c.getContext("2d");
+  rows.forEach((row, y) => [...row].forEach((ch, x) => {
+    if (colors[ch]) { g.fillStyle = colors[ch]; g.fillRect(pad + x * cell, pad + y * cell, cell, cell); }
+  }));
+  return c;
+}
+
+function iconEl(name) {
+  const dpr = window.devicePixelRatio || 1;
+  const cell = Math.max(1, Math.round(2 * dpr));
+  const c = paintIcon(ICONS[name], cell, UI_COLORS);
+  c.style.width = c.style.height = 12 * cell / dpr + "px";
+  return c;
+}
+
+// Иконка с белой обводкой, чтобы её было видно и на листе, и на столе.
+function outlinedIcon(name, cell) {
+  const rows = ICONS[name], pad = 1;
+  const c = paintIcon(rows, cell, {}, pad);
+  const g = c.getContext("2d");
+  g.fillStyle = "#fff";
+  rows.forEach((row, y) => [...row].forEach((ch, x) => {
+    if (ch !== ".") g.fillRect(pad + x * cell - 1, pad + y * cell - 1, cell + 2, cell + 2);
+  }));
+  g.drawImage(paintIcon(rows, cell, CURSOR_COLORS, pad), 0, 0);
+  return c.toDataURL();
+}
+const CURSORS = {
+  pencil: `url(${outlinedIcon("pencil", 2)}) 2 22`,
+  line: `url(${outlinedIcon("line", 2)}) 2 23`,
+};
+document.documentElement.style.setProperty("--pencil", CURSORS.pencil);
+
+// ---------- Лист и штрихи ----------
+
+function paperColors() {
+  return st.dark ? { paper: "#121212", grid: "#2e2e2e", margin: "#882020" } : { paper: "#ffffff", grid: "#d6e0ec", margin: "#ffccd8" };
+}
+
+function paintPaper(canvas) {
+  const g = canvas.getContext("2d"), w = canvas.width, h = canvas.height;
+  const c = paperColors();
+  g.fillStyle = c.paper; g.fillRect(0, 0, w, h);
+  g.fillStyle = c.grid;
+  if (st.bg === "grid") {
+    for (let y = 24; y < h; y += 24) g.fillRect(0, y, w, 1);
+    for (let x = 24; x < w; x += 24) g.fillRect(x, 0, 1, h);
+  } else if (st.bg === "lines") {
+    for (let y = 48; y < h; y += 32) g.fillRect(0, y, w, 1);
+    g.fillStyle = c.margin; g.fillRect(72, 0, 1, h);
+  } else if (st.bg === "dots") {
+    for (let y = 24; y < h; y += 24) for (let x = 24; x < w; x += 24) g.fillRect(x, y, 2, 2);
+  }
+}
+
+const inkColor = (c) => (c === INV ? (st.dark ? "#ffffff" : "#000000") : c === "soft" ? (st.dark ? "#969696" : "#7f7f7f") : c);
+
+// Круглая кисть без сглаживания: для каждой строки отрезок [x0, x1).
+const spanCache = new Map();
+function spans(n) {
+  if (!spanCache.has(n)) {
+    const r = n / 2, rows = [];
+    for (let iy = 0; iy < n; iy++) {
+      const yc = iy + 0.5 - r;
+      const half = Math.sqrt(Math.max(0, r * r - yc * yc));
+      let x0 = Math.round(r - half), x1 = Math.round(r + half);
+      if (x1 <= x0) { x0 = Math.floor(r); x1 = x0 + 1; }
+      rows.push([iy, x0, x1 - x0]);
+    }
+    spanCache.set(n, rows);
+  }
+  return spanCache.get(n);
+}
+
+function stamp(g, x, y, n) {
+  const ox = Math.floor(x - n / 2 + 0.5), oy = Math.floor(y - n / 2 + 0.5);
+  for (const [iy, x0, w] of spans(n)) g.fillRect(ox + x0, oy + iy, w, 1);
+}
+
+function stampLine(g, a, b, n) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy))));
+  for (let i = 1; i <= steps; i++) stamp(g, a.x + dx * i / steps, a.y + dy * i / steps, n);
+}
+
+const diameter = (s) => (s.tool === "eraser" ? s.size * 2 : s.size);
+
+function withInk(g, s, fn) {
+  g.save();
+  if (s.tool === "eraser") { g.globalCompositeOperation = "destination-out"; g.fillStyle = "#000"; }
+  else g.fillStyle = inkColor(s.color);
+  fn();
+  g.restore();
+}
+
+function drawStroke(g, s) {
+  withInk(g, s, () => {
+    const p = s.pts, n = diameter(s);
+    stamp(g, p[0].x, p[0].y, n);
+    for (let i = 1; i < p.length; i++) stampLine(g, p[i - 1], p[i], n);
+  });
+}
+
+// ---------- Поверхности: лист, рамка подписи и кнопка ----------
+
+function surface(inkId, overId) {
+  const ink = $(inkId), over = overId ? $(overId) : null;
+  return { ink, over, g: ink.getContext("2d"), o: over && over.getContext("2d"), strokes: [], cur: null, hover: null, last: null, onChange: null };
+}
+
+const page = surface("ink", "over");
+const sign = surface("miniInk", "miniOver");
+const button = surface("getInk");
+const frame = surface("signFrame");
+const drawable = [page, sign];
+const history = [], redoStack = [];
+
+function render(s) {
+  s.g.clearRect(0, 0, s.ink.width, s.ink.height);
+  for (const stroke of s.strokes) drawStroke(s.g, stroke);
+}
+
+function changed(s) {
+  if (s.onChange) s.onChange();
+  updateKeys();
+}
+
+function snapLine(a, b, shift) {
+  if (!shift) return b;
+  const step = Math.PI / 12, len = Math.hypot(b.x - a.x, b.y - a.y);
+  const ang = Math.round(Math.atan2(b.y - a.y, b.x - a.x) / step) * step;
+  return { x: a.x + Math.cos(ang) * len, y: a.y + Math.sin(ang) * len };
+}
+
+function drawOverlay(s) {
+  const o = s.o, w = s.over.width, h = s.over.height;
+  o.clearRect(0, 0, w, h);
+  if (s.cur && s.cur.tool === "line" && s.cur.pts.length > 1) drawStroke(o, s.cur);
+  const p = s.hover;
+  if (!p) return;
+  if (st.tool === "eraser") {
+    const r = st.eraser;
+    o.beginPath(); o.arc(Math.round(p.x) + 0.5, Math.round(p.y) + 0.5, r, 0, Math.PI * 2);
+    o.lineWidth = 3; o.strokeStyle = st.dark ? "#000" : "#fff"; o.stroke();
+    o.lineWidth = 1; o.strokeStyle = st.dark ? "#f0f0f0" : "#282828"; o.stroke();
+  } else if ((st.tool === "pencil" || st.tool === "line") && st.width >= 5) {
+    const n = st.width;
+    const ox = Math.floor(p.x - n / 2 + 0.5), oy = Math.floor(p.y - n / 2 + 0.5);
+    o.lineWidth = 1; o.strokeStyle = "#969696";
+    o.strokeRect(ox - 0.5, oy - 0.5, n + 1, n + 1);
+  }
+}
+
+function bind(s) {
+  const el = s.ink;
+  let last = null;
+  const pos = (e) => {
+    const r = el.getBoundingClientRect();
+    return { x: (e.clientX - r.left) * el.width / r.width, y: (e.clientY - r.top) * el.height / r.height };
+  };
+  el.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    closePops();
+    if (st.tool === "select") { toast("Выделение лассо есть в самой программе"); return; }
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    const p = pos(e);
+    s.cur = { tool: st.tool, color: st.color, size: st.tool === "eraser" ? st.eraser : st.width, pts: [p] };
+    if (s.cur.tool !== "line") withInk(s.g, s.cur, () => stamp(s.g, p.x, p.y, diameter(s.cur)));
+    last = p;
+    s.hover = p;
+    drawOverlay(s);
+  });
+  el.addEventListener("pointermove", (e) => {
+    s.hover = pos(e);
+    const cur = s.cur;
+    if (cur) {
+      if (cur.tool === "line") {
+        cur.pts[1] = snapLine(cur.pts[0], s.hover, e.shiftKey);
+      } else {
+        const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+        withInk(s.g, cur, () => {
+          for (const ce of events.length ? events : [e]) {
+            const q = pos(ce);
+            stampLine(s.g, last, q, diameter(cur));
+            cur.pts.push(q);
+            last = q;
+          }
+        });
+      }
+    }
+    drawOverlay(s);
+  });
+  const finish = () => {
+    const cur = s.cur;
+    if (!cur) return;
+    s.cur = null;
+    if (cur.tool === "line") {
+      if (cur.pts.length < 2) cur.pts[1] = cur.pts[0];
+      drawStroke(s.g, cur);
+    }
+    s.strokes.push(cur);
+    s.last = cur.pts[cur.pts.length - 1];
+    history.push({ s, stroke: cur });
+    redoStack.length = 0;
+    drawOverlay(s);
+    changed(s);
+  };
+  el.addEventListener("pointerup", finish);
+  el.addEventListener("pointercancel", finish);
+  el.addEventListener("pointerleave", () => { s.hover = null; drawOverlay(s); });
+}
+drawable.forEach(bind);
+
+function undo() {
+  const h = history.pop();
+  if (!h) return;
+  if (h.clear) h.s.strokes = h.prev;
+  else h.s.strokes.splice(h.s.strokes.lastIndexOf(h.stroke), 1);
+  redoStack.push(h);
+  render(h.s); changed(h.s);
+}
+
+function redo() {
+  const h = redoStack.pop();
+  if (!h) return;
+  if (h.clear) h.s.strokes = [];
+  else h.s.strokes.push(h.stroke);
+  history.push(h);
+  render(h.s); changed(h.s);
+}
+
+function clearSurface(s) {
+  if (!s.strokes.length) return;
+  history.push({ s, clear: true, prev: s.strokes });
+  redoStack.length = 0;
+  s.strokes = [];
+  render(s); changed(s);
+}
+
+// ---------- Карандаш, ластик и лассо, которые двигаются сами ----------
+
+const SPRITES = {
+  pencil: { src: outlinedIcon("pencil", 3), tip: { x: 2, y: 33 } },
+  eraser: { src: outlinedIcon("eraser", 3), tip: { x: 8, y: 28 } },
+  select: { src: outlinedIcon("cross", 3), tip: { x: 18, y: 18 } },
+};
+const TEXT_SPEED = 3; // точек листа за миллисекунду
+const DRAW_SPEED = 1.65;
+const FLY_SPEED = 4.5;
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// Положение элемента в координатах листа (лист может быть уменьшен под узкий экран).
+function local(el) {
+  const p = $("page").getBoundingClientRect(), r = el.getBoundingClientRect();
+  const k = p.width / 794;
+  return { left: (r.left - p.left) / k, top: (r.top - p.top) / k, right: (r.right - p.left) / k, bottom: (r.bottom - p.top) / k };
+}
+
+// Линия «от руки»: точки через каждые 4 px, плавное дрожание поперёк линии.
+function hand(points, amp = 1.3) {
+  const out = [], ph1 = Math.random() * 7, ph2 = Math.random() * 7;
+  let s = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len;
+    const n = Math.max(1, Math.round(len / 4));
+    for (let j = 0; j < n; j++) {
+      const u = j / n, d = amp * (0.65 * Math.sin((s + u * len) / 23 + ph1) + 0.35 * Math.sin((s + u * len) / 8 + ph2));
+      out.push({ x: a.x + (b.x - a.x) * u + nx * d, y: a.y + (b.y - a.y) * u + ny * d });
+    }
+    s += len;
+  }
+  out.push(points[points.length - 1]);
+  return out;
+}
+
+function pathLengths(pts) {
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  return cum;
+}
+
+// Точка на пути на расстоянии d от начала и индекс следующей вершины.
+function along(pts, cum, d) {
+  let i = 1;
+  while (i < pts.length - 1 && cum[i] < d) i++;
+  const a = pts[i - 1], b = pts[i], seg = cum[i] - cum[i - 1] || 1;
+  const k = Math.max(0, Math.min(1, (d - cum[i - 1]) / seg));
+  return { p: { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }, i };
+}
+
+// Строка текста дописывается слева направо, карандаш едет по ней и чуть подпрыгивает.
+function writeJob(el) {
+  const r = local(el), w = r.right - r.left, y = r.top + (r.bottom - r.top) * 0.75;
+  el.style.clipPath = "inset(0 100% 0 0)";
+  return {
+    start: { x: r.left, y }, end: { x: r.right, y }, len: w, speed: TEXT_SPEED,
+    at(u, t) {
+      el.style.clipPath = u >= 1 ? "none" : `inset(-4px ${(1 - u) * 100}% -4px -4px)`;
+      return { x: r.left + u * w, y: y + Math.sin(t / 45) * 4 };
+    },
+  };
+}
+
+// Ластик трёт строку туда-сюда, и она пропадает слева направо.
+function rubTextJob(el) {
+  const r = local(el), w = r.right - r.left, y = (r.top + r.bottom) / 2 + 6;
+  return {
+    start: { x: r.left, y }, end: { x: r.right, y }, len: w, speed: 1.05,
+    at(u, t) {
+      el.style.clipPath = u >= 1 ? "inset(0 0 0 100%)" : `inset(-4px -4px -4px ${u * 100}%)`;
+      return { x: r.left + u * w, y: y + Math.sin(t / 18) * 9 };
+    },
+  };
+}
+
+// Штрих по точкам: настоящие пиксели, его можно стереть и отменить, как обычный.
+// Координаты точек — в своей поверхности, `offset` переводит их в координаты листа.
+function strokeJob(s, color, size, pts, offset = { x: 0, y: 0 }, tool = "pencil") {
+  const cum = pathLengths(pts), total = cum[cum.length - 1] || 1;
+  let obj = null, done = 1, last = null;
+  const pt = (p) => ({ x: p.x + offset.x, y: p.y + offset.y });
+  return {
+    start: pt(pts[0]), end: pt(pts[pts.length - 1]), len: total, speed: tool === "eraser" ? 1.35 : DRAW_SPEED,
+    at(u) {
+      if (!obj) {
+        obj = { tool, color, size, pts: [pts[0]] };
+        s.strokes.push(obj);
+        withInk(s.g, obj, () => stamp(s.g, pts[0].x, pts[0].y, diameter(obj)));
+        last = pts[0];
+      }
+      const { p: tip, i } = along(pts, cum, Math.min(1, u) * total);
+      if (s.strokes.includes(obj)) {
+        // сначала пройденные углы, потом кончик, чтобы не срезать повороты
+        const passed = [];
+        for (; done < i; done++) passed.push(pts[done]);
+        withInk(s.g, obj, () => {
+          for (const q of [...passed, tip]) { stampLine(s.g, last, q, diameter(obj)); last = q; }
+        });
+        obj.pts.push(...passed, tip);
+      }
+      return pt(tip);
+    },
+  };
+}
+
+function place(f, p) {
+  f.img.style.transform = `translate(${Math.round(p.x - f.tip.x)}px, ${Math.round(p.y - f.tip.y)}px)`;
+}
+
+const ease = (u) => (u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2);
+
+// Один инструмент по очереди делает все задания, перелетая между ними.
+function run(tool, jobs, start, exit, onDone) {
+  if (reduceMotion) {
+    jobs.forEach((j) => j.at(1, 0));
+    onDone && onDone();
+    return;
+  }
+  const img = document.createElement("img");
+  img.src = SPRITES[tool].src;
+  img.className = "flyer";
+  $("page").appendChild(img);
+  const f = { img, tip: SPRITES[tool].tip };
+  place(f, start);
+
+  const plan = [];
+  const flyTime = (a, b) => Math.min(300, Math.max(60, Math.hypot(b.x - a.x, b.y - a.y) / FLY_SPEED));
+  let t = 0, pos = start;
+  for (const job of jobs) {
+    const fly = flyTime(pos, job.start);
+    plan.push({ from: pos, to: job.start, t0: t, dur: fly });
+    const dur = job.dur || job.len / job.speed;
+    plan.push({ job, t0: t + fly, dur });
+    t += fly + dur;
+    pos = job.end;
+  }
+  plan.push({ from: pos, to: exit, t0: t, dur: flyTime(pos, exit) });
+
+  let t0 = 0;
+  const tick = (now) => {
+    if (!t0) t0 = now;
+    const t = now - t0;
+    while (plan.length && t >= plan[0].t0 + plan[0].dur) {
+      const s = plan.shift();
+      if (s.job) s.job.at(1, t);
+    }
+    const s = plan[0];
+    if (s) {
+      const u = Math.max(0, (t - s.t0) / s.dur);
+      if (s.job) place(f, s.job.at(u, t));
+      else {
+        const e = ease(u), lift = Math.sin(Math.PI * u) * Math.min(40, Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y) / 6);
+        place(f, { x: s.from.x + (s.to.x - s.from.x) * e, y: s.from.y + (s.to.y - s.from.y) * e - lift });
+      }
+    }
+    updateKeys();
+    if (plan.length) requestAnimationFrame(tick);
+    else { img.remove(); onDone && onDone(); }
+  };
+  requestAnimationFrame(tick);
+}
+
+// ---------- Заставка: карандаш прилетает и пишет всё, что есть на листе ----------
+
+let introDone = false;
+const afterIntro = [];
+let arrowStrokes = null; // где прошла стрелка, чтобы потом её стереть
+
+function arrowPath() {
+  const box = local($("sign")), n = local($("note"));
+  const from = { x: n.left + 60, y: n.bottom + 12 };
+  const to = { x: box.right + 14, y: box.top + 80 };
+  const c = { x: from.x - 6, y: to.y + 6 };
+  const curve = [];
+  for (let i = 0; i <= 24; i++) {
+    const u = i / 24;
+    curve.push({ x: (1 - u) ** 2 * from.x + 2 * u * (1 - u) * c.x + u * u * to.x, y: (1 - u) ** 2 * from.y + 2 * u * (1 - u) * c.y + u * u * to.y });
+  }
+  const head = [{ x: to.x + 13, y: to.y - 12 }, { x: to.x + 1, y: to.y }, { x: to.x + 15, y: to.y + 9 }];
+  return { curve: hand(curve, 1.6), head: hand(head, 0.8), to };
+}
+
+function intro() {
+  const jobs = [];
+  const title = local($("title"));
+  const box = local($("sign"));
+  const frameOrigin = { x: box.left, y: box.top };
+  const signDone = { done: false };
+
+  for (const el of document.querySelectorAll(".draw")) {
+    if (el.id === "signLabel" && !signDone.done) {
+      // Рамка подписи: обводка с заходом за угол, линия и крестик.
+      signDone.done = true;
+      const W = 320, H = 140;
+      jobs.push(strokeJob(frame, "soft", 2, hand([{ x: 6, y: 4 }, { x: W - 3, y: 3 }, { x: W - 4, y: H - 3 }, { x: 3, y: H - 4 }, { x: 4, y: 1 }, { x: 9, y: 6 }], 1.4), frameOrigin));
+      jobs.push(writeJob(el));
+      jobs.push(strokeJob(frame, "soft", 2, hand([{ x: 34, y: H - 34 }, { x: W - 20, y: H - 36 }], 1), frameOrigin));
+      jobs.push(strokeJob(frame, "soft", 2, hand([{ x: 12, y: H - 50 }, { x: 24, y: H - 38 }], 0.4), frameOrigin));
+      jobs.push(strokeJob(frame, "soft", 2, hand([{ x: 24, y: H - 50 }, { x: 12, y: H - 38 }], 0.4), frameOrigin));
+      continue;
+    }
+    jobs.push(writeJob(el));
+    if (el.tagName === "H1") {
+      const wave = [];
+      for (let x = title.left - 4; x <= title.right + 10; x += 6) wave.push({ x, y: title.bottom + 10 + Math.sin((x - title.left) / 10) * 3 });
+      jobs.push(strokeJob(page, MAIN[0], 3, hand(wave, 1)));
+    }
+    if (el.parentElement.id === "note" && !el.nextElementSibling) {
+      const a = arrowPath();
+      const curve = strokeJob(page, MAIN[4], 3, a.curve), head = strokeJob(page, MAIN[4], 3, a.head);
+      jobs.push(curve, head);
+      arrowStrokes = a;
+    }
+  }
+  run("pencil", jobs, { x: -60, y: 60 }, { x: 860, y: -60 }, () => {
+    document.body.classList.remove("intro");
+    introDone = true;
+    afterIntro.splice(0).forEach((fn) => fn());
+  });
+}
+
+// ---------- Подпись: ластик стирает надпись, лассо уносит рамку вправо, карандаш рисует кнопку ----------
+
+const SIGN_NEED = 700; // закрашенных точек в рамке
+let signed = false;
+
+function inkedPixels(s) {
+  const data = s.g.getImageData(0, 0, s.ink.width, s.ink.height).data;
+  let n = 0;
+  for (let i = 3; i < data.length; i += 4) if (data[i]) n++;
+  return n;
+}
+
+sign.onChange = () => {
+  if (signed || inkedPixels(sign) < SIGN_NEED) return;
+  signed = true;
+  const go = () => setTimeout(eraseNote, 400);
+  if (introDone) go(); else afterIntro.push(go);
+};
+
+function eraseNote() {
+  const jobs = [];
+  for (const el of $("note").children) jobs.push(rubTextJob(el));
+  if (arrowStrokes) {
+    // Ластик идёт зигзагом вдоль стрелки, потом трёт наконечник.
+    const zig = [], c = arrowStrokes.curve;
+    for (let i = 0; i < c.length; i += 3) {
+      const a = c[Math.max(0, i - 1)], b = c[Math.min(c.length - 1, i + 1)];
+      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1, side = (i / 3) % 2 ? 9 : -9;
+      zig.push({ x: c[i].x - (b.y - a.y) / len * side, y: c[i].y + (b.x - a.x) / len * side });
+    }
+    const t = arrowStrokes.to;
+    for (let k = 0; k < 6; k++) zig.push({ x: t.x + (k % 2 ? 18 : 0), y: t.y - 14 + k * 6 });
+    jobs.push(strokeJob(page, null, 11, zig, { x: 0, y: 0 }, "eraser"));
+  }
+  const n = local($("note"));
+  run("eraser", jobs, { x: 860, y: n.top - 80 }, { x: 860, y: n.top - 120 }, moveSign);
+}
+
+function moveSign() {
+  const signEl = $("sign"), lasso = $("lasso");
+  const box = local(signEl);
+  const L = { x: box.left - 40, y: box.top - 40 }; // левый верхний угол холста лассо на листе
+  // Свободная петля вокруг рамки, как обводят лассо рукой.
+  const cx = 200, cy = 110, rx = 186, ry = 98, loop = [];
+  for (let i = 0; i <= 40; i++) {
+    const a = -Math.PI * 0.75 + (i / 40) * Math.PI * 2.08;
+    loop.push({ x: cx + Math.cos(a) * rx * (1 + Math.sin(a * 3) * 0.02), y: cy + Math.sin(a) * ry });
+  }
+  const pts = hand(loop, 2.5), cum = pathLengths(pts), total = cum[cum.length - 1];
+  const g = lasso.getContext("2d");
+  const dashes = (d) => {
+    g.clearRect(0, 0, lasso.width, lasso.height);
+    for (let s = 0; s <= d; s += 1) {
+      const { p } = along(pts, cum, s);
+      g.fillStyle = Math.floor(s / 5) % 2 ? "#fff" : "#000";
+      g.fillRect(Math.round(p.x) - 1, Math.round(p.y) - 1, 2, 2);
+    }
+  };
+  const lassoJob = {
+    start: { x: pts[0].x + L.x, y: pts[0].y + L.y }, end: { x: pts[pts.length - 1].x + L.x, y: pts[pts.length - 1].y + L.y },
+    len: total, speed: 1.8,
+    at(u) {
+      dashes(Math.min(1, u) * total);
+      const { p } = along(pts, cum, Math.min(1, u) * total);
+      return { x: p.x + L.x, y: p.y + L.y };
+    },
+  };
+  const DX = 330;
+  const grab = { x: L.x + cx, y: L.y + cy };
+  const moveJob = {
+    start: grab, end: { x: grab.x + DX, y: grab.y }, len: DX, dur: 600,
+    at(u) {
+      const dx = Math.round(DX * ease(Math.min(1, u)));
+      signEl.style.transform = lasso.style.transform = `translateX(${dx}px)`;
+      if (u >= 1) g.clearRect(0, 0, lasso.width, lasso.height); // выделение снято
+      return { x: grab.x + dx, y: grab.y };
+    },
+  };
+  run("select", [lassoJob, moveJob], { x: box.left - 120, y: box.top - 160 }, { x: 860, y: box.top - 160 }, drawButton);
+}
+
+function drawButton() {
+  const btn = local($("get"));
+  const origin = { x: btn.left, y: btn.top };
+  const outline = hand([{ x: 6, y: 5 }, { x: 315, y: 3 }, { x: 317, y: 60 }, { x: 4, y: 61 }, { x: 3, y: 2 }, { x: 12, y: 5 }], 1.3);
+  const fill = [];
+  for (let x = 11, up = true; x <= 309; x += 3.5, up = !up) fill.push({ x: x + Math.random() * 2, y: up ? 9 + Math.random() * 4 : 51 + Math.random() * 4 });
+  const jobs = [
+    strokeJob(button, MAIN[3], 7, fill, origin),
+    strokeJob(button, INV, 3, outline, origin),
+    writeJob($("get").querySelector("span")),
+    writeJob($("getInfo")),
+  ];
+  jobs[0].speed = 4.5; // закраска быстрее обводки
+  run("pencil", jobs, { x: 860, y: btn.top - 200 }, { x: 860, y: btn.top - 220 }, () => $("get").classList.add("ready"));
+}
+
+// ---------- Панель ----------
+
+document.querySelectorAll("[data-tool]").forEach((b) => {
+  b.appendChild(iconEl(b.dataset.tool));
+  b.addEventListener("click", () => setTool(b.dataset.tool));
+});
+for (const id of ["gear", "undo", "redo", "trash", "help"]) $(id).appendChild(iconEl(id));
+$("undo").addEventListener("click", undo);
+$("redo").addEventListener("click", redo);
+$("trash").addEventListener("click", () => clearSurface(page));
+
+function setTool(tool) {
+  st.tool = tool;
+  document.querySelectorAll("[data-tool]").forEach((b) => b.classList.toggle("on", b.dataset.tool === tool));
+  const cur = tool === "eraser" ? "none" : tool === "select" ? "crosshair" : CURSORS[tool] + ", crosshair";
+  document.documentElement.style.setProperty("--cur", cur);
+  buildSizes();
+  drawable.forEach(drawOverlay);
+}
+
+function buildSizes() {
+  const box = $("sizes");
+  box.textContent = "";
+  const eraser = st.tool === "eraser";
+  for (const size of eraser ? ERASER_SIZES : BRUSH_SIZES) {
+    const b = document.createElement("button");
+    b.className = "key size";
+    b.classList.toggle("on", eraser ? st.eraser === size : st.width === size);
+    const i = document.createElement("i");
+    const d = Math.round(eraser ? size * 0.25 + 1 : Math.min(size, 10) * 0.8 + 2);
+    i.style.width = i.style.height = d + "px";
+    b.appendChild(i);
+    b.title = eraser ? "Размер ластика" : "Толщина";
+    b.addEventListener("click", () => {
+      if (eraser) st.eraser = size; else st.width = size;
+      buildSizes();
+    });
+    box.appendChild(b);
+  }
+}
+
+function stepSize(d) {
+  const eraser = st.tool === "eraser";
+  const list = eraser ? ERASER_SIZES : BRUSH_SIZES;
+  const i = Math.max(0, Math.min(list.length - 1, list.indexOf(eraser ? st.eraser : st.width) + d));
+  if (eraser) st.eraser = list[i]; else st.width = list[i];
+  buildSizes();
+  drawable.forEach(drawOverlay);
+}
+
+function buildSwatches() {
+  const cells = $("cells");
+  cells.textContent = "";
+  $("inv").style.background = inkColor(INV);
+  $("inv").classList.toggle("on", st.color === INV);
+  MAIN.forEach((c) => cells.appendChild(swatch(c)));
+  st.custom.forEach((c, i) => cells.appendChild(c ? swatch(c) : emptySlot(i)));
+}
+
+function swatch(c) {
+  const b = document.createElement("button");
+  b.className = "cell";
+  b.style.background = c;
+  b.classList.toggle("on", st.color === c);
+  b.addEventListener("click", () => setColor(c));
+  return b;
+}
+
+function emptySlot(i) {
+  const b = document.createElement("button");
+  b.className = "cell empty";
+  b.textContent = "+";
+  b.title = "Свой цвет";
+  b.addEventListener("click", () => {
+    const picker = $("picker");
+    picker.onchange = () => { st.custom[i] = picker.value; setColor(picker.value); };
+    picker.click();
+  });
+  return b;
+}
+
+function setColor(c) {
+  st.color = c;
+  if (st.tool === "eraser" || st.tool === "select") setTool("pencil");
+  buildSwatches();
+}
+$("inv").addEventListener("click", () => setColor(INV));
+
+function updateKeys() {
+  $("undo").disabled = !history.length;
+  $("redo").disabled = !redoStack.length;
+  $("trash").disabled = !page.strokes.length;
+}
+
+// ---------- Меню ----------
+
+const BG_NAMES = { grid: "клетка", lines: "линейка", dots: "точки", plain: "нет" };
+const BG_ORDER = ["grid", "lines", "dots", "plain"];
+
+function fillGear() {
+  $("themeRow").textContent = "Лист: " + (st.dark ? "тёмный" : "светлый");
+  $("bgRow").textContent = "Разлиновка: " + BG_NAMES[st.bg];
+}
+
+function restyle() {
+  $("page").classList.toggle("dark", st.dark);
+  paintPaper($("paper"));
+  [page, sign, button, frame].forEach(render);
+  buildSwatches();
+  fillGear();
+}
+
+$("themeRow").addEventListener("click", () => { st.dark = !st.dark; restyle(); });
+$("bgRow").addEventListener("click", () => { st.bg = BG_ORDER[(BG_ORDER.indexOf(st.bg) + 1) % BG_ORDER.length]; restyle(); });
+
+function togglePop(pop, key) {
+  const open = !pop.classList.contains("open");
+  closePops();
+  if (!open) return;
+  const r = key.getBoundingClientRect();
+  pop.style.left = Math.max(4, Math.min(r.left, window.innerWidth - pop.offsetWidth - 4)) + "px";
+  pop.style.top = r.bottom + 4 + "px";
+  pop.classList.add("open");
+  key.classList.add("on");
+}
+function closePops() {
+  for (const [pop, key] of [[$("gearPop"), $("gear")], [$("helpPop"), $("help")]]) {
+    pop.classList.remove("open");
+    key.classList.remove("on");
+  }
+}
+$("gear").addEventListener("click", (e) => { e.stopPropagation(); togglePop($("gearPop"), $("gear")); });
+$("help").addEventListener("click", (e) => { e.stopPropagation(); togglePop($("helpPop"), $("help")); });
+document.addEventListener("click", (e) => { if (!e.target.closest(".pop")) closePops(); });
+
+let toastTimer = 0;
+function toast(text) {
+  const t = $("toast");
+  t.textContent = text;
+  t.classList.add("open");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("open"), 2500);
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey) {
+    const k = e.key.toLowerCase();
+    if ((k === "z" || k === "я") && !e.shiftKey) { e.preventDefault(); undo(); }
+    else if (k === "y" || k === "н" || ((k === "z" || k === "я") && e.shiftKey)) { e.preventDefault(); redo(); }
+    return;
+  }
+  const tools = { KeyB: "pencil", KeyL: "line", KeyE: "eraser", KeyS: "select" };
+  if (tools[e.code]) setTool(tools[e.code]);
+  else if (e.code === "BracketLeft") stepSize(-1);
+  else if (e.code === "BracketRight") stepSize(1);
+  else if (e.key === "Escape") closePops();
+});
+
+// ---------- Масштаб листа под ширину окна ----------
+
+function fit() {
+  const avail = $("desk").clientWidth - 24;
+  const k = Math.min(1, avail / 794);
+  $("page").style.transform = `scale(${k})`;
+  $("wrap").style.width = 794 * k + "px";
+  $("wrap").style.height = 1123 * k + "px";
+}
+window.addEventListener("resize", fit);
+
+// ---------- Старт ----------
+
+fit();
+setTool("pencil");
+restyle();
+updateKeys();
+document.fonts.ready.then(() => setTimeout(intro, 200));
+</script>
+</body>
+</html>
